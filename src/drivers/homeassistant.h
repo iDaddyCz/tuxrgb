@@ -1,4 +1,5 @@
 #pragma once
+#include <QTimer>
 #include "core/devicemanager.h"
 
 class HomeAssistantDriver;
@@ -46,8 +47,15 @@ public:
 signals:
     void settingsChanged();
 private:
+    struct Entity { QString id, name, device, mac; };
     void fetch(bool report);
+    void fetchNames();
+    void applyNames();
+    Device *directLight(const QString &entity) const;   // the same hardware through its own driver
     QString m_url, m_token;
-    bool m_fetching = false;
+    bool m_fetching = false, m_fetchingNames = false;
     int m_polls = 0;
+    QHash<QString, QList<Entity>> m_byMac;   // MAC -> Home Assistant entities of that device
+    QHash<QString, QString> m_macOf;         // entity id -> MAC
+    QTimer m_namesTimer;                     // re-applies names when lights are found later
 };

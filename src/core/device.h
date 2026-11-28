@@ -39,6 +39,7 @@ class Device : public QObject {
     Q_PROPERTY(QString modelCode READ modelCode NOTIFY changed)
     Q_PROPERTY(QString address READ address NOTIFY changed)
     Q_PROPERTY(QString note READ note NOTIFY changed)
+    Q_PROPERTY(QString nameSource READ nameSource NOTIFY changed)
     Q_PROPERTY(bool online READ online NOTIFY changed)
     Q_PROPERTY(bool on READ on WRITE setOn NOTIFY changed)
     Q_PROPERTY(int brightness READ brightness WRITE setBrightness NOTIFY changed)
@@ -94,6 +95,12 @@ public:
     Snapshot snapshot() const { return {statusAge() >= 0, m_on, m_brightness, m_color, m_colorTemp}; }
 
     void setName(const QString &n);
+    // A name another system gave this light (Home Assistant); used until the person renames it here.
+    void setExternalName(const QString &n, const QString &source);
+    QString externalName() const { return m_externalName; }
+    QString nameSource() const { return m_userName.isEmpty() && !m_externalName.isEmpty() ? m_externalSource : QString(); }
+    // The hardware address as 12 lower-case hex digits, when the light's id is based on it.
+    virtual QString macAddress() const;
     void setOn(bool v);
     void setBrightness(int v);
     void setColor(const QColor &c);
@@ -158,7 +165,7 @@ private:
     struct Cmd { QString key; std::function<void()> fn; int gap; };
     QList<Cmd> m_queue;
     QTimer m_queueTimer;
-    QString m_kind = "light", m_model, m_modelCode, m_userName, m_address, m_note;
+    QString m_kind = "light", m_model, m_modelCode, m_userName, m_externalName, m_externalSource, m_address, m_note;
     bool m_online = false, m_on = false, m_inSync = false, m_busy = false, m_hasLayout = false;
     int m_brightness = 100, m_colorTemp = 0, m_caps = Power, m_minKelvin = 2000, m_maxKelvin = 9000, m_ledCount = 0;
     QColor m_color = Qt::white;

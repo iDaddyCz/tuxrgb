@@ -74,20 +74,26 @@ void ShellyDriver::probe(const QString &address, bool manual) {
             if (!self || !ok) return;
             const QJsonObject all = st.object();
             int added = 0;
+            static const QStringList kOutputs{"switch", "light", "rgb", "rgbw", "cct"};
+            int outputs = 0;
+            for (auto it = all.begin(); it != all.end(); ++it) outputs += kOutputs.contains(it.key().section(':', 0, 0));
+            // Shelly devices usually carry no name of their own; the last MAC digits tell them apart
+            const QString mac = di.value("mac").toString().toLower();
+            const QString base = !di.value("name").toString().isEmpty() ? di.value("name").toString()
+                               : QStringLiteral("%1 %2").arg(di.value("app").toString("Shelly"), mac.right(4).toUpper());
             for (auto it = all.begin(); it != all.end(); ++it) {
                 const QString comp = it.key().section(':', 0, 0);
-                if (!QStringList{"switch", "light", "rgb", "rgbw", "cct"}.contains(comp)) continue;
+                if (!kOutputs.contains(comp)) continue;
                 const int idx = it.key().section(':', 1).toInt();
-                const QString uid = di.value("mac").toString().toLower() + "-" + comp + QString::number(idx);
+                const QString uid = mac + "-" + comp + QString::number(idx);
                 auto *d = qobject_cast<ShellyDevice *>(self->findUid(uid));
                 if (!d) {
                     d = new ShellyDevice(self, uid);
                     d->component = comp;
                     d->index = idx;
-                    const QString base = di.value("name").toString().isEmpty() ? di.value("app").toString("Shelly") : di.value("name").toString();
-                    d->setModel(all.size() > 1 && idx > 0 ? QStringLiteral("%1 %2").arg(base).arg(idx + 1) : base, di.value("model").toString());
                     d->setup();
                 }
+                d->setModel(outputs > 1 ? tr("%1, output %2").arg(base).arg(idx + 1) : base, di.value("model").toString());
                 d->setAddress(address);
                 d = qobject_cast<ShellyDevice *>(self->adopt(d));
                 if (!d) continue;

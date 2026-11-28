@@ -2,6 +2,7 @@
 #include "driver.h"
 #include "devicemanager.h"
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QThread>
 
 Device::Device(Driver *driver, const QString &uid)
@@ -14,6 +15,7 @@ QString Device::brandTitle() const { return m_driver->title(); }
 
 QString Device::name() const {
     if (!m_userName.isEmpty()) return m_userName;
+    if (!m_externalName.isEmpty()) return m_externalName;
     if (!m_model.isEmpty()) return m_model;
     return brandTitle() + " light";
 }
@@ -61,6 +63,23 @@ void Device::flushQueue() {
         c.fn();
         QThread::msleep(c.gap);
     }
+}
+
+void Device::setExternalName(const QString &n, const QString &source) {
+    const QString t = n.trimmed();
+    if (t == m_externalName && source == m_externalSource) return;
+    m_externalName = t;
+    m_externalSource = t.isEmpty() ? QString() : source;
+    emit changed();
+    emit configChanged();
+}
+
+QString Device::macAddress() const {
+    // Shelly "2cbcbbc09690-rgbw0", WLED and WiZ "2cbcbbc09690"
+    QString hex = m_uid.section('-', 0, 0).toLower();
+    hex.remove(':');
+    static const QRegularExpression twelveHex("^[0-9a-f]{12}$");
+    return twelveHex.match(hex).hasMatch() ? hex : QString();
 }
 
 void Device::setName(const QString &n) {
@@ -259,7 +278,7 @@ QJsonObject Device::toJson() const {
     QJsonArray bars;
     for (const Bar &b : m_bars)
         bars << QJsonObject{{"edge", b.edge}, {"reversed", b.reversed}, {"count", b.count}};
-    QJsonObject o{{"name", m_userName}, {"model", m_model}, {"modelCode", m_modelCode}, {"address", m_address},
+    QJsonObject o{{"name", m_userName}, {"externalName", m_externalName}, {"externalSource", m_externalSource}, {"model", m_model}, {"modelCode", m_modelCode}, {"address", m_address},
                   {"inSync", m_inSync}, {"bars", bars}, {"caps", m_caps}, {"kind", m_kind}};
     saveExtra(o);
     return o;
@@ -267,6 +286,8 @@ QJsonObject Device::toJson() const {
 
 void Device::fromJson(const QJsonObject &o) {
     m_userName = o.value("name").toString();
+    m_externalName = o.value("externalName").toString();
+    m_externalSource = o.value("externalSource").toString();
     m_model = o.value("model").toString();
     m_modelCode = o.value("modelCode").toString(o.value("sku").toString());
     m_address = o.value("address").toString(o.value("ip").toString());

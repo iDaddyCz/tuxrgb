@@ -30,6 +30,10 @@ Status: version 0.1 (2026-11-28). See [docs/DESIGN.md](docs/DESIGN.md) for the p
   preview, brightness / saturation / smoothing / edge depth, placement per light part (edge,
   whole screen, flip) with a test pattern. Each light is restored when sync stops or the app
   quits, and the restore is checked against what the light reports and repeated until it matches.
+- Names: lights that carry no name of their own (most Shelly devices) are shown as model + last
+  MAC digits. With Home Assistant connected, TuxRGB uses the names given there, matched by MAC,
+  and keeps controlling those lights directly instead of listing them twice. A name typed in
+  TuxRGB always wins.
 - Tray icon, single instance, start at login, command line, D-Bus service `cz.idaddy.TuxRGB`.
   It is D-Bus activated, so `tuxrgb sync start` or `tuxrgb show` start the app in the tray if needed.
 - HTTP API on port 8780 (local or home network, always with a key): REST, server-sent events,
