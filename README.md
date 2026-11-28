@@ -78,3 +78,8 @@ keys you enter are kept there.
 - `src/app`: app facade, D-Bus API, command line
 - `qml`: interface
 - `data/models.json`: Govee model defaults (segment count and order)
+
+## License
+
+TuxRGB is free software under the GNU General Public License, version 3 (GPL-3.0). See
+[LICENSE](LICENSE).
