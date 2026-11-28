@@ -1,0 +1,99 @@
+#include "lightjson.h"
+#include "core/device.h"
+#include "core/devicemanager.h"
+#include "sync/syncengine.h"
+#include <QColor>
+#include <QJsonArray>
+
+namespace lightjson {
+
+QJsonObject light(Device *d) {
+    QJsonArray caps{"power"};
+    if (d->canDim()) caps << "brightness";
+    if (d->canColor()) caps << "color";
+    if (d->canTemp()) caps << "color_temp";
+    if (d->canSync()) caps << "screen_sync";
+    QJsonObject o{{"id", d->id()}, {"name", d->name()}, {"brand", d->brand()}, {"brand_title", d->brandTitle()},
+                  {"kind", d->kind()}, {"model", d->model()}, {"model_code", d->modelCode()}, {"address", d->address()},
+                  {"online", d->online()}, {"on", d->on()}, {"brightness", d->brightness()},
+                  {"color", d->color().name()}, {"color_temp_kelvin", d->colorTemp()},
+                  {"capabilities", caps}, {"follows_screen", d->inSync() && d->canSync()}, {"busy", d->busy()}};
+    if (d->canTemp()) {
+        o["min_kelvin"] = d->minKelvin();
+        o["max_kelvin"] = d->maxKelvin();
+    }
+    if (!d->note().isEmpty()) o["note"] = d->note();
+    return o;
+}
+
+QJsonObject sync(SyncEngine *s, DeviceManager *mgr) {
+    QJsonArray following;
+    for (Device *d : mgr->devices())
+        if (d->inSync() && d->canSync()) following << d->id();
+    QJsonObject o{{"state", s->state()}, {"active", s->active()}, {"lights", following},
+                  {"capture_fps", s->captureFps()},
+                  {"settings", QJsonObject{{"brightness", s->brightness()}, {"saturation", s->saturation()},
+                                           {"smoothing", s->smoothing()}, {"depth", s->depth()}, {"gamma", s->gamma()}}}};
+    if (!s->error().isEmpty()) o["error"] = s->error();
+    if (s->sourceSize().isValid()) o["source"] = QJsonObject{{"width", s->sourceSize().width()}, {"height", s->sourceSize().height()}};
+    return o;
+}
+
+static QColor parseColor(const QJsonValue &v) {
+    const QString s = v.toString().trimmed();
+    QColor c(s);
+    if (!c.isValid() && !s.startsWith('#')) c = QColor('#' + s);
+    return c;
+}
+
+QString validateChange(const QJsonObject &ch) {
+    static const QStringList known{"on", "brightness", "color", "color_temp_kelvin"};
+    for (auto it = ch.begin(); it != ch.end(); ++it)
+        if (!known.contains(it.key()) && it.key() != "light") return QStringLiteral("Unknown field \"%1\"").arg(it.key());
+    if (ch.contains("on") && !ch.value("on").isBool()) return "\"on\" must be true or false";
+    if (ch.contains("brightness")) {
+        const QJsonValue b = ch.value("brightness");
+        if (!b.isDouble() || b.toDouble() < 0 || b.toDouble() > 100) return "\"brightness\" must be a number from 0 to 100";
+    }
+    if (ch.contains("color") && !parseColor(ch.value("color")).isValid())
+        return "\"color\" must be #RRGGBB or a colour name such as \"orange\"";
+    if (ch.contains("color_temp_kelvin") && !ch.value("color_temp_kelvin").isDouble()) return "\"color_temp_kelvin\" must be a number";
+    if (ch.contains("color") && ch.contains("color_temp_kelvin")) return "Give either \"color\" or \"color_temp_kelvin\", not both";
+    return {};
+}
+
+QString applyChange(Device *d, const QJsonObject &ch) {
+    if (const QString e = validateChange(ch); !e.isEmpty()) return e;
+    if (!d->online()) return QStringLiteral("%1 is offline").arg(d->name());
+    if (d->busy()) return QStringLiteral("%1 is following the screen; stop screen sync first").arg(d->name());
+    if (ch.contains("brightness") && !d->canDim()) return QStringLiteral("%1 can't be dimmed").arg(d->name());
+    if (ch.contains("color") && !d->canColor()) return QStringLiteral("%1 has no colour").arg(d->name());
+    if (ch.contains("color_temp_kelvin") && !d->canTemp()) return QStringLiteral("%1 has no white temperature setting").arg(d->name());
+
+    const bool off = (ch.contains("on") && !ch.value("on").toBool())
+                  || (ch.contains("brightness") && ch.value("brightness").toDouble() < 0.5);
+    if (off) { d->setOn(false); return {}; }
+    if (ch.contains("brightness")) d->setBrightness(qBound(1, qRound(ch.value("brightness").toDouble()), 100));
+    if (ch.contains("color")) d->setColor(parseColor(ch.value("color")));
+    if (ch.contains("color_temp_kelvin"))
+        d->setColorTemp(qBound(d->minKelvin(), ch.value("color_temp_kelvin").toInt(), d->maxKelvin()));
+    // setting brightness, colour or temperature means the light should be on
+    if (ch.value("on").toBool()) d->setOn(true);
+    else if (!d->on() && (ch.contains("brightness") || ch.contains("color") || ch.contains("color_temp_kelvin"))) d->setOn(true);
+    return {};
+}
+
+QString applySyncSettings(SyncEngine *s, const QJsonObject &set) {
+    static const QStringList known{"brightness", "saturation", "smoothing", "depth", "gamma"};
+    for (auto it = set.begin(); it != set.end(); ++it) {
+        if (!known.contains(it.key())) return QStringLiteral("Unknown setting \"%1\"").arg(it.key());
+        if (!it.value().isDouble()) return QStringLiteral("\"%1\" must be a number").arg(it.key());
+    }
+    if (set.contains("brightness")) s->setBrightness(set.value("brightness").toInt());
+    if (set.contains("saturation")) s->setSaturation(set.value("saturation").toDouble());
+    if (set.contains("smoothing")) s->setSmoothing(set.value("smoothing").toDouble());
+    if (set.contains("depth")) s->setDepth(set.value("depth").toDouble());
+    if (set.contains("gamma")) s->setGamma(set.value("gamma").toDouble());
+    return {};
+}
+}

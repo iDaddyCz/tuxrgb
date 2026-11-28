@@ -1,0 +1,17 @@
+<RCC>
+  <qresource prefix="/">
+    <file>qml/Main.qml</file>
+    <file>qml/NavItem.qml</file>
+    <file>qml/LightPage.qml</file>
+    <file>qml/SyncPage.qml</file>
+    <file>qml/SettingsPage.qml</file>
+    <file>qml/LabeledSlider.qml</file>
+    <file>qml/SettingsGeneral.qml</file>
+    <file>qml/SettingsBrands.qml</file>
+    <file>qml/SettingsApi.qml</file>
+    <file>qml/SectionTitle.qml</file>
+    <file>qml/Hint.qml</file>
+    <file>data/models.json</file>
+    <file>data/cz.idaddy.TuxRGB.svg</file>
+  </qresource>
+</RCC>

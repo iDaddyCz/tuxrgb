@@ -1,0 +1,80 @@
+# TuxRGB
+
+A native Linux app that controls smart lights on your home network and makes them follow the
+screen (like Govee DreamView or Hue Sync). It is written in C++20 with Qt 6 (Qt Quick) and
+PipeWire. It has an HTTP API, live events, webhooks, and an MCP server, so scripts, home
+automation and AI agents can use it. It also works as an MCP client for lights other servers
+expose. TuxRGB is independent and not affiliated with any light maker.
+
+Status: version 0.1 (2026-11-28). See [docs/DESIGN.md](docs/DESIGN.md) for the plan and
+[docs/API.md](docs/API.md) for the API.
+
+## Supported lights
+
+| Brand / protocol | Found by itself | Control | Screen sync | Notes |
+|---|---|---|---|---|
+| Govee (LAN API) | yes | power, brightness, colour, white | per segment, 30 fps | "LAN Control" on in the Govee Home app |
+| Philips Hue (bridge) | yes (mDNS) | power, brightness, colour, white | whole light, ~10 updates/s per bridge | pair with the bridge button |
+| WLED | yes (mDNS) | power, brightness, colour | per LED (DNRGB over UDP) | LED count and parts editable |
+| LIFX | yes (broadcast) | power, brightness, colour, white | whole light | |
+| WiZ | yes (broadcast) | power, brightness, colour, white | whole light | |
+| Yeelight | yes (SSDP) | power, brightness, colour, white | no (rate limited) | "LAN Control" on in the Yeelight app |
+| Shelly Gen2+ | yes (mDNS) | relays, plugs, RGB/RGBW/CCT dimmers | RGB/RGBW only | no password-protected devices yet |
+| Home Assistant | via URL + token | every `light.*` entity | whole light, 4 fps | long-lived access token |
+| OpenRGB (PC lighting) | via SDK server | brightness, colour | per zone | other RGB programs may overwrite colours |
+| MCP servers | via URL | lights another TuxRGB or Home Assistant's MCP server exposes | no | |
+
+## What else works
+
+- Screen sync on any desktop with the ScreenCast portal (KDE, GNOME, wlroots, X11): live
+  preview, brightness / saturation / smoothing / edge depth, placement per light part (edge,
+  whole screen, flip) with a test pattern. Each light is restored when sync stops or the app
+  quits, and the restore is checked against what the light reports and repeated until it matches.
+- Tray icon, single instance, start at login, command line, D-Bus service `cz.idaddy.TuxRGB`.
+  It is D-Bus activated, so `tuxrgb sync start` or `tuxrgb show` start the app in the tray if needed.
+- HTTP API on port 8780 (local or home network, always with a key): REST, server-sent events,
+  webhooks signed with HMAC-SHA256, and MCP at `/mcp`. `tuxrgb mcp` is a stdio MCP server for
+  agents that run a command.
+
+## Not built yet
+
+Bluetooth control, scenes, music sync, groups and profiles, a draggable zone editor, the Govee
+and LIFX cloud APIs, password-protected Shelly devices, Hue Entertainment streaming, and
+Flatpak / AppImage / AUR packaging.
+
+## Build
+
+You need Qt 6.5+ (base, declarative, svg), libpipewire 0.3, CMake and Ninja.
+
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/.local
+    cmake --build build
+    cmake --install build
+
+## Use
+
+    tuxrgb                      # window
+    tuxrgb --background --sync  # tray only, screen sync on
+    tuxrgb list
+    tuxrgb set all --brightness 60 --color ff8800
+    tuxrgb off "flow plus"
+    tuxrgb sync toggle
+    tuxrgb api                  # where the API listens
+    tuxrgb api-key              # the key for the API and MCP
+    claude mcp add tuxrgb -- tuxrgb mcp
+
+Govee, LIFX, WiZ and Yeelight lights send replies to fixed UDP ports (4002, 56700, 38900, 1983).
+A firewall must allow those from the local network, plus the API's TCP port if other devices use
+the API. Settings → General shows the exact command for ufw or firewalld.
+
+Settings are stored in `~/.config/tuxrgb/config.json`, which only you can read. Any tokens and
+keys you enter are kept there.
+
+## Layout
+
+- `src/core`: settings, the generic light (`Device`, with a paced command queue), drivers, mDNS, HTTP helpers
+- `src/drivers`: one driver per brand or protocol
+- `src/sync`: portal + PipeWire capture, sync engine
+- `src/api`: HTTP server, REST + events + webhooks, MCP server, stdio bridge
+- `src/app`: app facade, D-Bus API, command line
+- `qml`: interface
+- `data/models.json`: Govee model defaults (segment count and order)

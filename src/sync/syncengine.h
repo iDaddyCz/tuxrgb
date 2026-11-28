@@ -1,0 +1,114 @@
+#pragma once
+#include "portalcapture.h"
+#include "core/device.h"
+#include <QColor>
+#include <QElapsedTimer>
+#include <QHash>
+#include <QImage>
+#include <QObject>
+#include <QSize>
+#include <QVector3D>
+#include <QTimer>
+#include <QVariantList>
+
+class Config;
+class Device;
+class DeviceManager;
+
+// Screen sync (DreamView): samples the screen edges and streams per-segment colours.
+// Also runs the "identify" test pattern used to check where a light sits.
+class SyncEngine : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool active READ active NOTIFY stateChanged)
+    Q_PROPERTY(QString state READ state NOTIFY stateChanged)
+    Q_PROPERTY(QString error READ error NOTIFY stateChanged)
+    Q_PROPERTY(int captureFps READ captureFps NOTIFY statsChanged)
+    Q_PROPERTY(int lightCount READ lightCount NOTIFY stateChanged)
+    Q_PROPERTY(QSize sourceSize READ sourceSize NOTIFY statsChanged)
+    Q_PROPERTY(int brightness READ brightness WRITE setBrightness NOTIFY settingsChanged)
+    Q_PROPERTY(qreal saturation READ saturation WRITE setSaturation NOTIFY settingsChanged)
+    Q_PROPERTY(qreal smoothing READ smoothing WRITE setSmoothing NOTIFY settingsChanged)
+    Q_PROPERTY(qreal depth READ depth WRITE setDepth NOTIFY settingsChanged)
+    Q_PROPERTY(qreal gamma READ gamma WRITE setGamma NOTIFY settingsChanged)
+    Q_PROPERTY(bool previewEnabled READ previewEnabled WRITE setPreviewEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList strips READ strips NOTIFY previewChanged)
+    Q_PROPERTY(QStringList usedEdges READ usedEdges NOTIFY previewChanged)
+public:
+    SyncEngine(Config *config, DeviceManager *devices, QObject *parent = nullptr);
+
+    bool active() const { return m_state == "running" || m_state == "starting"; }
+    QString state() const { return m_state; }
+    QString error() const { return m_error; }
+    int captureFps() const { return m_captureFps; }
+    int lightCount() const { return m_syncing.size(); }
+    QSize sourceSize() const { return m_source; }
+    int brightness() const { return m_brightness; }
+    qreal saturation() const { return m_saturation; }
+    qreal smoothing() const { return m_smoothing; }
+    qreal depth() const { return m_depth; }
+    qreal gamma() const { return m_gamma; }
+    bool previewEnabled() const { return m_preview; }
+    QVariantList strips() const { return m_strips; }
+    QStringList usedEdges() const { return m_usedEdges; }
+    QImage previewImage() const { return m_frame; }
+
+    void setBrightness(int v);
+    void setSaturation(qreal v);
+    void setSmoothing(qreal v);
+    void setDepth(qreal v);
+    void setGamma(qreal v);
+    void setPreviewEnabled(bool v);
+
+    Q_INVOKABLE void start();
+    Q_INVOKABLE void stop();
+    Q_INVOKABLE void toggle();
+    Q_INVOKABLE void forgetScreen();
+    Q_INVOKABLE void identify(QObject *device);
+    void shutdown();   // blocking restore, for quit
+
+signals:
+    void stateChanged();
+    void statsChanged();
+    void settingsChanged();
+    void previewChanged();
+
+private:
+    using Taken = Snapshot;
+    void beginSync(int attempt);
+    void verifyRestore(Device *d, Taken want, int attempt);
+    static bool matches(Device *d, const Taken &want);
+    void blink(Device *d, int step);
+    void setState(const QString &s, const QString &error = {});
+    void takeOver(Device *d, int brightness);
+    void release(Device *d, bool blocking = false);
+    void tick();
+    void updateTimer();
+    void rebuildStrips();
+    void saveSettings();
+    QList<QColor> sample(Device *d, const QImage &img);
+    QList<QColor> identifyPattern(Device *d) const;
+
+    Config *m_config;
+    DeviceManager *m_devices;
+    PortalCapture m_capture;
+    QTimer m_timer, m_statsTimer;
+    QString m_state = "off", m_error;
+    QHash<Device *, Taken> m_taken;
+    QHash<Device *, qint64> m_lastKeepAlive;
+    QHash<Device *, Taken> m_restoring;   // state a light is still being put back to
+    QList<Device *> m_syncing;
+    QHash<Device *, qint64> m_identify;            // device -> end time (ms since m_clock start)
+    QHash<Device *, QList<QVector3D>> m_smooth;
+    QHash<Device *, QList<QColor>> m_lastSent;
+    QHash<Device *, qint64> m_lastSentAt;
+    QElapsedTimer m_clock;
+    QImage m_frame;
+    QSize m_source;
+    quint64 m_serial = 0, m_serialAtStats = 0;
+    qint64 m_lastEnable = 0, m_lastPreview = 0;
+    int m_captureFps = 0, m_brightness = 100, m_fps = 30;
+    qreal m_saturation = 1.4, m_smoothing = 0.6, m_depth = 0.12, m_gamma = 1.2;
+    bool m_preview = false;
+    QVariantList m_strips;
+    QStringList m_usedEdges;
+};

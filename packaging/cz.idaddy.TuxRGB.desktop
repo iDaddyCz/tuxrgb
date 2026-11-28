@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TuxRGB
+GenericName=Govee light control
+Comment=Set up, control and screen-sync Govee lights
+Exec=tuxrgb
+Icon=cz.idaddy.TuxRGB
+Categories=Utility;Settings;HardwareSettings;
+Keywords=govee;lights;rgb;dreamview;ambient;
+StartupWMClass=tuxrgb

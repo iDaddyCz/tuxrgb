@@ -1,0 +1,283 @@
+#include "device.h"
+#include "driver.h"
+#include "devicemanager.h"
+#include <QJsonArray>
+#include <QThread>
+
+Device::Device(Driver *driver, const QString &uid)
+    : QObject(driver->manager()), m_driver(driver), m_brand(driver->brand()), m_uid(uid) {
+    m_queueTimer.setSingleShot(true);
+    connect(&m_queueTimer, &QTimer::timeout, this, &Device::pump);
+}
+
+QString Device::brandTitle() const { return m_driver->title(); }
+
+QString Device::name() const {
+    if (!m_userName.isEmpty()) return m_userName;
+    if (!m_model.isEmpty()) return m_model;
+    return brandTitle() + " light";
+}
+
+int Device::segmentCount() const {
+    int n = 0;
+    for (const Bar &b : m_bars) n += b.count;
+    return n;
+}
+
+QVariantList Device::barsVariant() const {
+    QVariantList l;
+    for (const Bar &b : m_bars)
+        l << QVariantMap{{"edge", b.edge}, {"reversed", b.reversed}, {"count", b.count}};
+    return l;
+}
+
+void Device::enqueue(const QString &key, std::function<void()> fn, int gapMs, bool coalesce) {
+    const int gap = gapMs >= 0 ? gapMs : commandGap(key);
+    // a slider drag produces many values: only the newest pending one of a kind is kept
+    if (coalesce && !m_queue.isEmpty() && m_queue.last().key == key)
+        m_queue.last() = {key, std::move(fn), gap};
+    else
+        m_queue.append({key, std::move(fn), gap});
+    if (!m_queueTimer.isActive()) pump();
+}
+
+void Device::pump() {
+    if (m_queue.isEmpty()) {
+        refresh();   // read back what the light actually did
+        return;
+    }
+    const Cmd c = m_queue.takeFirst();
+    c.fn();
+    m_queueTimer.start(m_queue.isEmpty() ? qMax(c.gap, 600) : c.gap);
+}
+
+void Device::flushQueue() {
+    if (m_queueTimer.isActive()) {
+        QThread::msleep(qMin(m_queueTimer.remainingTime() + 10, 700));
+        m_queueTimer.stop();
+    }
+    while (!m_queue.isEmpty()) {
+        const Cmd c = m_queue.takeFirst();
+        c.fn();
+        QThread::msleep(c.gap);
+    }
+}
+
+void Device::setName(const QString &n) {
+    const QString t = n.trimmed();
+    if (t == m_userName || (m_userName.isEmpty() && t == name())) return;
+    m_userName = t;
+    emit changed();
+    emit configChanged();
+}
+
+void Device::setOn(bool v) {
+    m_on = v;
+    hold();
+    emit changed();
+    enqueue("power", [this, v] { sendPower(v); });
+}
+
+void Device::setBrightness(int v) {
+    if (!(m_caps & Dim)) return;
+    v = qBound(1, v, 100);
+    m_brightness = v;
+    hold();
+    emit changed();
+    enqueue("brightness", [this, v] { sendBrightness(v); });
+}
+
+void Device::setColor(const QColor &c) {
+    if (!(m_caps & Color) || !c.isValid()) return;
+    m_color = c;
+    m_colorTemp = 0;
+    hold();
+    emit changed();
+    enqueue("color", [this, c] { sendColor(c); });
+}
+
+void Device::setColorTemp(int kelvin) {
+    if (!(m_caps & Temp)) return;
+    kelvin = qBound(m_minKelvin, kelvin, m_maxKelvin);
+    m_colorTemp = kelvin;
+    hold();
+    emit changed();
+    enqueue("color", [this, kelvin] { sendColorTemp(kelvin); });
+}
+
+void Device::setInSync(bool v) {
+    if (v == m_inSync) return;
+    m_inSync = v;
+    emit layoutChanged();
+    emit configChanged();
+}
+
+void Device::setBar(int index, const QString &edge, bool reversed) {
+    if (index < 0 || index >= m_bars.size()) return;
+    Bar &b = m_bars[index];
+    if (b.edge == edge && b.reversed == reversed) return;
+    b.edge = edge;
+    b.reversed = reversed;
+    m_hasLayout = true;
+    emit layoutChanged();
+    emit configChanged();
+}
+
+void Device::setBarCount(int index, int count) {
+    if (!(m_caps & EditBars) || index < 0 || index >= m_bars.size()) return;
+    count = qBound(1, count, 1000);
+    if (m_bars[index].count == count) return;
+    m_bars[index].count = count;
+    m_hasLayout = true;
+    emit layoutChanged();
+    emit configChanged();
+}
+
+void Device::addBar() {
+    if (!(m_caps & EditBars) || m_bars.size() >= 8) return;
+    m_bars << Bar{"top", false, 10};
+    m_hasLayout = true;
+    emit layoutChanged();
+    emit configChanged();
+}
+
+void Device::removeBar(int index) {
+    if (!(m_caps & EditBars) || m_bars.size() <= 1 || index < 0 || index >= m_bars.size()) return;
+    m_bars.removeAt(index);
+    emit layoutChanged();
+    emit configChanged();
+}
+
+void Device::setBusy(bool v) {
+    if (v == m_busy) return;
+    m_busy = v;
+    emit changed();
+}
+
+QColor Device::average(const QList<QColor> &colors) {
+    if (colors.isEmpty()) return Qt::black;
+    int r = 0, g = 0, b = 0;
+    for (const QColor &c : colors) { r += c.red(); g += c.green(); b += c.blue(); }
+    const int n = int(colors.size());
+    return QColor(r / n, g / n, b / n);
+}
+
+void Device::streamBegin(int brightness) {
+    m_streamBrightness = brightness;
+    enqueue("power", [this] { sendPower(true); });
+    if (m_caps & Dim) enqueue("brightness", [this, brightness] { sendBrightness(brightness); });
+}
+
+// single-colour lights show the average of their zone
+void Device::streamFrame(const QList<QColor> &colors) { sendColor(average(colors)); }
+
+void Device::streamEnd(const Snapshot &restoreTo) { restore(restoreTo); }
+
+void Device::restore(const Snapshot &s) {
+    if (!s.known) return;
+    if (s.on) {
+        if (m_caps & Dim) enqueue("brightness", [this, b = s.brightness] { sendBrightness(b); });
+        if (s.colorTemp > 0 && (m_caps & Temp)) enqueue("color", [this, k = s.colorTemp] { sendColorTemp(k); });
+        else if (m_caps & Color) enqueue("color", [this, c = s.color] { sendColor(c); });
+        enqueue("power", [this] { sendPower(true); }, -1, false);
+    } else {
+        enqueue("power", [this] { sendPower(false); }, -1, false);
+        enqueue("power", [this] { sendPower(false); }, -1, false);
+    }
+}
+
+void Device::poll() {
+    if (++missedPolls > 3) reportOnline(false);
+    refresh();
+}
+
+void Device::reportOnline(bool v) {
+    if (v) missedPolls = 0;
+    if (v == m_online) return;
+    m_online = v;
+    emit changed();
+}
+
+void Device::reportState(bool on, int brightness, const QColor &color, int colorTemp) {
+    reportOnline(true);
+    if (m_hold.isValid() && m_hold.elapsed() < 1500) return;
+    m_statusAt.restart();
+    brightness = qBound(0, brightness, 100);
+    // an invalid colour means "this light has none" (switches) or "not reported"
+    if (on == m_on && brightness == m_brightness && (!color.isValid() || color == m_color) && colorTemp == m_colorTemp) return;
+    m_on = on;
+    m_brightness = brightness;
+    if (color.isValid()) m_color = color;
+    m_colorTemp = colorTemp;
+    emit changed();
+}
+
+void Device::setAddress(const QString &a) {
+    if (a == m_address) return;
+    m_address = a;
+    emit changed();
+    emit configChanged();
+}
+
+void Device::setModel(const QString &model, const QString &code) {
+    if (model == m_model && code == m_modelCode) return;
+    m_model = model;
+    m_modelCode = code;
+    emit changed();
+    emit configChanged();
+}
+
+void Device::setKind(const QString &k) { if (k != m_kind) { m_kind = k; emit changed(); } }
+void Device::setCaps(int caps) { if (caps != m_caps) { m_caps = caps; emit changed(); } }
+void Device::setNote(const QString &n) { if (n != m_note) { m_note = n; emit changed(); } }
+
+void Device::setKelvinRange(int min, int max) {
+    if (min <= 0 || max <= min || (min == m_minKelvin && max == m_maxKelvin)) return;
+    m_minKelvin = min;
+    m_maxKelvin = max;
+    emit changed();
+}
+
+void Device::setLedCount(int n) {
+    if (n == m_ledCount) return;
+    m_ledCount = n;
+    if (!m_hasLayout || segmentCount() == 0) {
+        m_bars = {Bar{"top", false, qMax(1, n)}};
+        emit layoutChanged();
+    }
+    emit changed();
+}
+
+void Device::setDefaultBars(const QList<Bar> &bars) {
+    if (m_hasLayout && !m_bars.isEmpty()) return;
+    m_bars = bars;
+    m_hasLayout = true;
+    emit layoutChanged();
+}
+
+QJsonObject Device::toJson() const {
+    QJsonArray bars;
+    for (const Bar &b : m_bars)
+        bars << QJsonObject{{"edge", b.edge}, {"reversed", b.reversed}, {"count", b.count}};
+    QJsonObject o{{"name", m_userName}, {"model", m_model}, {"modelCode", m_modelCode}, {"address", m_address},
+                  {"inSync", m_inSync}, {"bars", bars}, {"caps", m_caps}, {"kind", m_kind}};
+    saveExtra(o);
+    return o;
+}
+
+void Device::fromJson(const QJsonObject &o) {
+    m_userName = o.value("name").toString();
+    m_model = o.value("model").toString();
+    m_modelCode = o.value("modelCode").toString(o.value("sku").toString());
+    m_address = o.value("address").toString(o.value("ip").toString());
+    m_inSync = o.value("inSync").toBool(false);
+    m_kind = o.value("kind").toString("light");
+    if (o.contains("caps")) m_caps = o.value("caps").toInt(Power);
+    m_bars.clear();
+    for (const QJsonValue &v : o.value("bars").toArray()) {
+        const QJsonObject b = v.toObject();
+        m_bars << Bar{b.value("edge").toString("all"), b.value("reversed").toBool(), qMax(1, b.value("count").toInt(1))};
+    }
+    m_hasLayout = !m_bars.isEmpty();
+    loadExtra(o);
+}
