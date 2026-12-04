@@ -1,5 +1,6 @@
 {
   "_comment": "Per-model defaults. bars: edge = left|right|top|bottom; reversed = first segment sits at the bottom (vertical) or right (horizontal) end. Users can change placement in the app. keepAlive: false = never re-send the DreamView switch-on while streaming (the H6048 blanks for a moment every time).",
+  "_ble": "Bluetooth LE: color = plain (33 05 02 rgb) | alt (33 05 0D rgb) | segments (33 05 15 01 rgb ... segment mask); brightness = 100 or 255 (scale of 33 04); segments = segment count for the mask; kelvin = false if it has no white setting. Unlisted models are worked out from the light's answers.",
   "H6048": {
     "name": "Gaming Light Bars Pro",
     "razer": true,
@@ -12,6 +13,11 @@
     "razer": true,
     "ptReal": false,
     "bars": [ {"edge": "right", "reversed": false, "count": 10}, {"edge": "left", "reversed": true, "count": 10} ]
+  },
+  "H6099": {
+    "name": "TV Backlight 3 Lite",
+    "razer": true,
+    "ble": {"color": "segments", "brightness": 100, "segments": 14}
   },
   "default": {
     "name": "",

@@ -28,6 +28,8 @@ QJsonObject light(Device *d) {
     }
     if (d->paintableSegments() > 0) o["segment_count"] = d->paintableSegments();
     if (!d->note().isEmpty()) o["note"] = d->note();
+    // drivers with more than one way to reach a light say which one is in use (Govee: lan | bluetooth)
+    if (const QString t = d->property("transport").toString(); !t.isEmpty()) o["transport"] = t;
     return o;
 }
 

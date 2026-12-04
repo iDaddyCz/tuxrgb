@@ -1,4 +1,5 @@
 #include "govee.h"
+#include "goveeble.h"
 #include <QDateTime>
 #include <QDebug>
 #include <QFile>
@@ -9,6 +10,9 @@
 namespace {
 const QHostAddress kGroup(QStringLiteral("239.255.255.250"));
 constexpr quint16 kScanPort = 4001, kReplyPort = 4002, kCmdPort = 4003;
+// development aid: TUXRGB_GOVEE_LAN=0 keeps a test copy off the LAN, where it would take
+// replies meant for the running app and make streaming light bars black out with its searches
+const bool kNoLan = qEnvironmentVariable("TUXRGB_GOVEE_LAN") == "0";
 }
 
 GoveeDevice::GoveeDevice(GoveeDriver *drv, const QString &uid) : Device(drv, uid), m_govee(drv) {
@@ -29,13 +33,24 @@ void GoveeDevice::applyModel(const QString &sku, const QJsonObject &models) {
     if (!bars.isEmpty()) setDefaultBars(bars);
 }
 
-void GoveeDevice::refresh() { m_govee->send(host(), "devStatus", {}); }
-void GoveeDevice::sendPower(bool on) { m_govee->send(host(), "turn", {{"value", on ? 1 : 0}}); }
-void GoveeDevice::sendBrightness(int v) { m_govee->send(host(), "brightness", {{"value", v}}); }
+void GoveeDevice::refresh() {
+    if (!address().isEmpty()) m_govee->send(host(), "devStatus", {});
+    if (viaBle()) m_link->queryState();   // connects only if needed, and not more than twice a minute
+}
+void GoveeDevice::sendPower(bool on) {
+    if (viaBle()) return m_link->power(on);
+    m_govee->send(host(), "turn", {{"value", on ? 1 : 0}});
+}
+void GoveeDevice::sendBrightness(int v) {
+    if (viaBle()) return m_link->brightness(v);
+    m_govee->send(host(), "brightness", {{"value", v}});
+}
 void GoveeDevice::sendColor(const QColor &c) {
+    if (viaBle()) return m_link->color(c);
     m_govee->send(host(), "colorwc", {{"color", QJsonObject{{"r", c.red()}, {"g", c.green()}, {"b", c.blue()}}}, {"colorTemInKelvin", 0}});
 }
 void GoveeDevice::sendColorTemp(int k) {
+    if (viaBle()) return m_link->colorTemp(k);
     m_govee->send(host(), "colorwc", {{"color", QJsonObject{{"r", 0}, {"g", 0}, {"b", 0}}}, {"colorTemInKelvin", k}});
 }
 
@@ -86,11 +101,15 @@ void GoveeDevice::restore(const Snapshot &s) {
 GoveeDriver::GoveeDriver(DeviceManager *mgr) : Driver(mgr) {
     QFile f(":/data/models.json");
     if (f.open(QIODevice::ReadOnly)) m_models = QJsonDocument::fromJson(f.readAll()).object();
+    m_ble = new GoveeBle(this, m_models);
+    if (kNoLan) return;
     m_listening = m_rx.bind(QHostAddress::AnyIPv4, kReplyPort, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint);
     if (!m_listening) setStatus(tr("Another program is using UDP port 4002, so Govee replies cannot be heard."));
     connect(&m_rx, &QUdpSocket::readyRead, this, &GoveeDriver::readPending);
     m_tx.bind(QHostAddress::AnyIPv4, 0);
 }
+
+QObject *GoveeDriver::bluetooth() const { return m_ble; }
 
 QString GoveeDriver::razerPacket(QByteArray body) {
     char x = 0;
@@ -100,7 +119,7 @@ QString GoveeDriver::razerPacket(QByteArray body) {
 }
 
 void GoveeDriver::send(const QHostAddress &to, const QString &cmd, const QJsonObject &data) {
-    if (to.isNull()) return;
+    if (to.isNull() || kNoLan) return;
     static const bool trace = qEnvironmentVariableIsSet("TUXRGB_TRACE_GOVEE");
     if (trace) {
         QString what = cmd;
@@ -125,6 +144,7 @@ Device *GoveeDriver::restoreDevice(const QString &uid, const QJsonObject &saved)
     d->fromJson(saved);
     if (!saved.contains("inSync")) d->setInSync(true);
     d->applyModel(d->modelCode(), m_models);
+    m_ble->prepare(d);
     return d;
 }
 
@@ -138,9 +158,12 @@ void GoveeDriver::addByAddress(const QString &address) {
 
 void GoveeDriver::scan() {
     // The search reaches every Govee light, and a light in DreamView mode blacks out for a
-    // moment when it answers one. Nothing is searched for while a Govee light is streaming.
+    // moment when it answers one. Nothing is searched for while a Govee light is streaming,
+    // over the network or over Bluetooth (the same lights answer Bluetooth scans too).
     for (Device *d : m_mgr->devices())
         if (d->driver() == this && d->busy()) return;
+    m_ble->scan();
+    if (kNoLan) return;
     const QByteArray msg = QJsonDocument(QJsonObject{{"msg", QJsonObject{{"cmd", "scan"}, {"data", QJsonObject{{"account_topic", "reserve"}}}}}}).toJson(QJsonDocument::Compact);
     bool sent = false;
     for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
@@ -181,6 +204,8 @@ void GoveeDriver::readPending() {
             d->setAddress(data.value("ip").toString(QHostAddress(from.toIPv4Address()).toString()));
             if (fresh) d = qobject_cast<GoveeDevice *>(adopt(d));
             if (!d) continue;
+            d->lanReply();
+            if (fresh) m_ble->lanFound(d);
             const bool wasOnline = d->online();
             d->reportOnline(true);
             if (fresh || !wasOnline) d->refresh();
@@ -189,6 +214,7 @@ void GoveeDriver::readPending() {
             const QString ip = QHostAddress(from.toIPv4Address()).toString();
             for (Device *dev : m_mgr->devices()) {
                 if (dev->driver() != this || dev->address() != ip) continue;
+                static_cast<GoveeDevice *>(dev)->lanReply();
                 const QJsonObject c = data.value("color").toObject();
                 dev->reportState(data.value("onOff").toInt() != 0, data.value("brightness").toInt(dev->brightness()),
                                  QColor(c.value("r").toInt(), c.value("g").toInt(), c.value("b").toInt()),

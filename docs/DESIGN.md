@@ -2,6 +2,9 @@
 
 > Started as a Govee app; since 0.1 TuxRGB has one driver per brand (see README) and an HTTP API,
 > events, webhooks and MCP (see API.md). The sections below are the original Govee-first plan.
+>
+> Bluetooth status (2026-12-04): built in `src/drivers/goveeble.*`, see "Bluetooth LE as built"
+> at the end.
 
 Status: design, 2026-11-28. Nothing is built yet. The scripts in this folder are the working
 prototype of the screen-sync part.
@@ -185,7 +188,40 @@ the command rather than running it.
 - The razer and ptReal commands are undocumented; a firmware update could change them. The
   capability table and transport fallback contain the damage.
 - Scenes on the H6056 need direct Bluetooth or the cloud, since it ignored ptReal.
-- The H6099 seen over Bluetooth is untested; its LAN Control is probably off.
+- The H6099 seen over Bluetooth has LAN Control off; it is controlled over Bluetooth since
+  2026-12-04 (see below).
 - Only three models are available for testing. Other models rely on the capability table and
   user reports.
 - Licence (GPL-3.0 suggested) is still to be chosen. Name: TuxRGB, app ID `cz.idaddy.TuxRGB`.
+
+## 12. Bluetooth LE as built (2026-12-04)
+
+Measured on the H6099 (TV Backlight 3 Lite, Bluetooth only); the H6048 and H6056 were only
+scanned, never connected.
+
+- **Matching**: the last six bytes of the LAN device id are the Bluetooth address (checked on all
+  three lights), so a light seen both ways is one light. Bluetooth-only lights use the address as
+  their id and are merged into the LAN light when it starts answering.
+- **Protocol**: service `...1910`, write `...2b11`, replies as notifications on `...2b10`.
+  20-byte packets, XOR checksum last. Power `33 01 on`, brightness `33 04 v` (H6099: 1-100),
+  colour by family: `33 05 02 rgb`, `33 05 0D rgb`, or for segmented lights
+  `33 05 15 01 rgb 00x5 mask` with one mask bit per segment (H6099: 14 segments, `ff 3f`).
+  White on segmented lights: `33 05 15 01 ff ff ff kelvin(2, big endian) tint(3) mask`; the light
+  works out its own tint from the kelvin value. A colour command answers `33 05 00` when done and
+  `33 05 01` when the light doesn't take that form (H6099 refused `0D`), which lets unlisted
+  models find their family by trying.
+- **State**: `aa 01` power, `aa 04` brightness, `aa 05` mode (`15` = segments, then `aa a5 01`
+  gives brightness + rgb of the first four segments). Power changes also arrive unasked as
+  `ee 30 01 on`.
+- **Connections**: connect on demand, keep-alive `aa 01` every 2 s, one last read 30 s after the
+  last command, then disconnect. Reads alone connect at most twice a minute (and every 2 min for
+  a Bluetooth light while nothing else happens), because the light takes only one connection
+  and the phone app needs it too. BlueZ often aborts the first connection after a pause
+  ("le-connection-abort-by-local"); up to three attempts are made.
+- **Transport choice**: LAN while it answers (4 polls); Bluetooth for Bluetooth-only lights and
+  as a fallback for silent LAN lights. Screen sync and its restore always stay on the LAN, and a
+  Bluetooth-only light has no Sync capability.
+- **Scanning**: a 6 s LE scan with each driver search (every 30 s), switchable in Settings.
+- **Test aids** for a second copy next to the running app: `TUXRGB_DRIVERS=govee` (only these
+  brands), `TUXRGB_GOVEE_LAN=0` (no Govee LAN traffic at all), `TUXRGB_BLE_CONNECT=<addresses>`
+  (Bluetooth connections only to these lights; others are still scanned and merged).
