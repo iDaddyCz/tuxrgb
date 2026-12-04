@@ -20,6 +20,7 @@ void GoveeDevice::applyModel(const QString &sku, const QJsonObject &models) {
     const QJsonObject m = models.contains(sku) ? models.value(sku).toObject() : models.value("default").toObject();
     setModel(models.value(sku).toObject().value("name").toString(), sku);
     if (!m.value("razer").toBool(true)) setCaps(Power | Dim | Color | Temp);
+    m_keepAlive = m.value("keepAlive").toBool(true);
     QList<Bar> bars;
     for (const QJsonValue &v : m.value("bars").toArray()) {
         const QJsonObject b = v.toObject();
@@ -60,7 +61,9 @@ void GoveeDevice::streamFrame(const QList<QColor> &colors) {
     m_govee->send(host(), "razer", {{"pt", GoveeDriver::razerPacket(b)}});
 }
 
-void GoveeDevice::streamKeepAlive() { razer(true, -1); }   // a light can drop out of DreamView mode
+// A light can drop out of DreamView mode, so the switch-on is repeated now and then, except
+// for models that blank for a moment whenever they get it while already streaming.
+void GoveeDevice::streamKeepAlive() { if (m_keepAlive) razer(true, -1); }
 
 void GoveeDevice::streamEnd(const Snapshot &s) {
     // Brightness goes first, while the light is still in DreamView mode: it is accepted more

@@ -30,6 +30,7 @@ protected:
 private:
     void razer(bool on, int gap);
     GoveeDriver *m_govee;
+    bool m_keepAlive = true;   // re-send the DreamView switch-on now and then while streaming
 };
 
 // Govee LAN API: discovery (multicast 239.255.255.250:4001), commands (UDP 4003),

@@ -1,9 +1,10 @@
 {
-  "_comment": "Per-model defaults. bars: edge = left|right|top|bottom; reversed = first segment sits at the bottom (vertical) or right (horizontal) end. Users can change placement in the app.",
+  "_comment": "Per-model defaults. bars: edge = left|right|top|bottom; reversed = first segment sits at the bottom (vertical) or right (horizontal) end. Users can change placement in the app. keepAlive: false = never re-send the DreamView switch-on while streaming (the H6048 blanks for a moment every time).",
   "H6048": {
     "name": "Gaming Light Bars Pro",
     "razer": true,
     "ptReal": true,
+    "keepAlive": false,
     "bars": [ {"edge": "left", "reversed": true, "count": 10}, {"edge": "right", "reversed": true, "count": 10} ]
   },
   "H6056": {

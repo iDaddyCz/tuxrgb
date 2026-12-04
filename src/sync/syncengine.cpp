@@ -64,6 +64,7 @@ SyncEngine::SyncEngine(Config *config, DeviceManager *devices, QObject *parent)
         m_taken.remove(d);
         m_restoring.remove(d);
         m_smooth.remove(d);
+        m_dipGuard.remove(d);
         m_lastSent.remove(d);
         rebuildStrips();
         emit previewChanged();
@@ -200,6 +201,7 @@ void SyncEngine::takeOver(Device *d, int brightness) {
     d->setBusy(true);
     d->streamBegin(brightness);
     m_smooth.remove(d);
+    m_dipGuard.remove(d);
     m_lastSent.remove(d);
 }
 
@@ -215,6 +217,7 @@ void SyncEngine::release(Device *d, bool blocking) {
     }
     if (blocking) d->flushQueue();
     m_smooth.remove(d);
+    m_dipGuard.remove(d);
     m_lastSent.remove(d);
     d->setBusy(false);
 }
@@ -340,6 +343,21 @@ QList<QColor> SyncEngine::sample(Device *d, const QImage &img) {
             target << c;
         }
     }
+    float sum = 0;
+    for (const QVector3D &c : target) sum += c.x() + c.y() + c.z();
+    DipGuard &g = m_dipGuard[d];
+    if (g.target.size() == target.size() && g.sum > 150.0f && sum < g.sum * 0.45f) {
+        const qint64 now = m_clock.elapsed();
+        if (!g.pending) { g.pending = true; g.since = now; g.serial = m_serial; }
+        if (m_serial == g.serial && now - g.since < 120) target = g.target;   // not confirmed yet
+        else { g.pending = false; g.target = target; g.sum = sum; }           // still dark: it is real
+    } else {
+        if (g.pending) qInfo().noquote() << "sync: ignored a one-frame dark dip on" << d->name();
+        g.pending = false;
+        g.target = target;
+        g.sum = sum;
+    }
+
     QList<QVector3D> &prev = m_smooth[d];
     const float alpha = float(1.0 - m_smoothing * 0.9);
     if (prev.size() != target.size()) prev = target;

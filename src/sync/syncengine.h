@@ -100,6 +100,17 @@ private:
     QList<Device *> m_syncing;
     QHash<Device *, qint64> m_identify;            // device -> end time (ms since m_clock start)
     QHash<Device *, QList<QVector3D>> m_smooth;
+    // Screen capture now and then hands over a single frame far darker than the ones around it
+    // (seen while content changes); sent on, it blinks the lights. A sudden darkening waits for
+    // the next captured frame (or 120 ms) to confirm it.
+    struct DipGuard {
+        QList<QVector3D> target;   // last accepted sample
+        float sum = 0;
+        bool pending = false;
+        qint64 since = 0;
+        quint64 serial = 0;
+    };
+    QHash<Device *, DipGuard> m_dipGuard;
     QHash<Device *, QList<QColor>> m_lastSent;
     QHash<Device *, qint64> m_lastSentAt;
     QElapsedTimer m_clock;
