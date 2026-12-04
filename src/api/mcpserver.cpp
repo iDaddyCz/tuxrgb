@@ -54,6 +54,12 @@ QJsonArray McpEndpoint::tools() {
         {"state", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"off", "starting", "running", "error"}}}},
         {"active", QJsonObject{{"type", "boolean"}}}, {"lights", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}}},
         {"settings", QJsonObject{{"type", "object"}}}}}, {"required", QJsonArray{"state", "active"}}};
+    const QJsonObject sceneSchema{{"type", "object"}, {"properties", QJsonObject{
+        {"id", QJsonObject{{"type", "string"}}}, {"name", QJsonObject{{"type", "string"}}}, {"category", QJsonObject{{"type", "string"}}}}}};
+    const QJsonObject scenesOut{{"type", "object"}, {"required", QJsonArray{"lights"}}, {"properties", QJsonObject{
+        {"lights", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "object"}, {"properties", QJsonObject{
+            {"id", QJsonObject{{"type", "string"}}}, {"name", QJsonObject{{"type", "string"}}},
+            {"scenes", QJsonObject{{"type", "array"}, {"items", sceneSchema}}}}}}}}}}}};
     return {
         QJsonObject{{"name", "list_lights"}, {"title", "List lights"},
             {"description", "List the lights TuxRGB controls (all brands) with their state and what each can do."},
@@ -62,14 +68,23 @@ QJsonArray McpEndpoint::tools() {
         QJsonObject{{"name", "set_light"}, {"title", "Set a light"},
             {"description", "Switch, dim or colour one or more lights. Give only the fields to change. "
                             "Setting brightness, color or color_temp_kelvin also switches the light on; brightness 0 switches it off. "
-                            "Lights that are following the screen can't be changed until screen sync stops."},
+                            "Lights that are following the screen can't be changed until screen sync stops. "
+                            "scene starts a scene or effect from list_scenes (lights with the \"scenes\" capability)."},
             {"inputSchema", schema({{"light", kLightArg},
                 {"on", QJsonObject{{"type", "boolean"}}},
                 {"brightness", QJsonObject{{"type", "integer"}, {"minimum", 0}, {"maximum", 100}, {"description", "Percent"}}},
                 {"color", QJsonObject{{"type", "string"}, {"description", "#RRGGBB or a CSS colour name such as \"orange\""}}},
-                {"color_temp_kelvin", QJsonObject{{"type", "integer"}, {"minimum", 1000}, {"maximum", 10000}, {"description", "White temperature; can't be combined with color"}}}},
+                {"color_temp_kelvin", QJsonObject{{"type", "integer"}, {"minimum", 1000}, {"maximum", 10000}, {"description", "White temperature; can't be combined with color"}}},
+                {"scene", QJsonObject{{"type", "string"}, {"description", "Scene id or exact name from list_scenes; can't be combined with color, color_temp_kelvin or segments"}}},
+                {"segments", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}},
+                    {"description", "One colour per segment, first segment first (lights with the \"segment_colors\" capability)"}}}},
                 {"light"})},
             {"outputSchema", lightsOut}, {"annotations", annotations("Set a light", false)}},
+        QJsonObject{{"name", "list_scenes"}, {"title", "List scenes"},
+            {"description", "List the scenes and effects lights offer (stored in the light, its bridge or its cloud account). "
+                            "Start one with set_light and its id or name. Hue and LIFX scenes set every light they include."},
+            {"inputSchema", schema({{"light", QJsonObject{{"type", "string"}, {"description", "Optional filter, same forms as in set_light"}}}})},
+            {"outputSchema", scenesOut}, {"annotations", annotations("List scenes", true)}},
         QJsonObject{{"name", "identify_light"}, {"title", "Identify a light"},
             {"description", "Show a test pattern (or blink lights without colour) for a few seconds so a person can see which light it is, then put it back."},
             {"inputSchema", schema({{"light", kLightArg}}, {"light"})}, {"annotations", annotations("Identify a light", false, false)}},
@@ -159,6 +174,15 @@ QJsonObject McpEndpoint::callTool(const QString &name, const QJsonObject &args) 
 
     if (name == "list_lights") return toolResult(lightsOf(target.isEmpty() ? m_devices->devices() : m_devices->match(target)));
 
+    if (name == "list_scenes") {
+        QJsonArray arr;
+        for (Device *d : target.isEmpty() ? m_devices->devices() : m_devices->match(target))
+            if (d->canScenes()) arr << lightjson::scenes(d);
+        if (arr.isEmpty())
+            return toolResult(QJsonObject{{"lights", arr}}, target.isEmpty() ? "No light offers scenes." : QStringLiteral("No light matching \"%1\" offers scenes.").arg(target));
+        return toolResult(QJsonObject{{"lights", arr}});
+    }
+
     if (name == "set_light" || name == "identify_light") {
         const QList<Device *> list = m_devices->match(target);
         if (target.isEmpty() || list.isEmpty())
@@ -169,7 +193,7 @@ QJsonObject McpEndpoint::callTool(const QString &name, const QJsonObject &args) 
         }
         QJsonObject change = args;
         change.remove("light");
-        if (change.isEmpty()) return toolError("Nothing to change: give on, brightness, color or color_temp_kelvin.");
+        if (change.isEmpty()) return toolError("Nothing to change: give on, brightness, color, color_temp_kelvin or scene.");
         if (const QString e = lightjson::validateChange(change); !e.isEmpty()) return toolError(e);
         QStringList problems;
         QList<Device *> done;

@@ -1,9 +1,11 @@
 #include "app.h"
 #include "api/lightjson.h"
 #include "drivers/govee.h"
+#include "drivers/goveecloud.h"
 #include "drivers/homeassistant.h"
 #include "drivers/hue.h"
 #include "drivers/lifx.h"
+#include "drivers/lifxcloud.h"
 #include "drivers/mcpclient.h"
 #include "drivers/openrgb.h"
 #include "drivers/shelly.h"
@@ -37,6 +39,8 @@ void registerDrivers(DeviceManager *mgr) {
     mgr->addDriver(new HomeAssistantDriver(mgr));
     mgr->addDriver(new OpenRgbDriver(mgr));
     mgr->addDriver(new McpDriver(mgr));
+    mgr->addDriver(new GoveeCloudDriver(mgr));
+    mgr->addDriver(new LifxCloudDriver(mgr));
 }
 
 QString devicesJson(DeviceManager *mgr) {

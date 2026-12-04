@@ -106,3 +106,47 @@ Settings → Brands and bridges → MCP servers connects to another MCP server a
 - Home Assistant's MCP server: `http://homeassistant.local:8123/api/mcp` with a long-lived token.
   It uses the HassTurnOn, HassTurnOff and HassLightSet tools, and colours are sent as the nearest
   colour name.
+
+## Scenes and cloud accounts
+
+Lights with the `scenes` capability offer scenes or effects stored in the light, its bridge or
+its cloud account:
+
+| Brand | Scenes | Needs |
+|---|---|---|
+| WLED | the controller's presets and built-in effects | nothing (local) |
+| Philips Hue | the bridge's scenes for the light's rooms and zones | a paired bridge (local) |
+| Govee | Govee's scenes, your DIY scenes and snapshots | a Govee API key (Settings → Brands and bridges) |
+| LIFX | the scenes saved in your LIFX account | a LIFX personal access token |
+
+A Hue scene sets every light in its room or zone, and a LIFX scene sets every light it
+includes, not just the one it was started from.
+
+| Request | What it does |
+|---|---|
+| `GET /api/v1/lights/{light}/scenes` | `{"id", "name", "scenes": [{"id", "name", "category"}]}`; `{"lights": [...]}` if `{light}` matches several |
+| `PATCH /api/v1/lights/{light}` with `{"scene": "<id or name>"}` | starts the scene; `brightness` may be given too |
+| `PATCH /api/v1/lights/{light}` with `{"segments": ["#ff0000", "blue", ...]}` | one colour per segment, first segment first, for lights with the `segment_colors` capability (`segment_count` says how many) |
+
+A scene is matched by its id first, then by its name (ignoring case). It can't be combined with
+`color`, `color_temp_kelvin`, `segments` or `"on": false`. Scene ids look like `ps:3` and `fx:12`
+(WLED preset and effect), `lightScene:3853-4280`, `diyScene:8216930` and `snapshot:5` (Govee),
+or the bridge's or account's own id (Hue, LIFX). Lists can change: they are read from the light,
+bridge or account again every few minutes.
+
+MCP: `list_scenes` (optional `light` filter) returns the same lists, and `set_light` takes
+`scene` and `segments`.
+
+### Govee and LIFX cloud lights
+
+With a Govee API key or a LIFX token, lights the account holds are matched with the lights found
+on the local network by their device id (Govee) or serial number (LIFX). A light found on both is
+listed once, as the local light (brand `govee` or `lifx`): its commands stay on the local
+network, and only scenes go through the cloud. Lights the local network doesn't reach (for
+example a Govee light with LAN Control off) are listed with brand `goveecloud` or `lifxcloud` and
+are controlled through the cloud. Their state is read once a minute; Govee allows 10,000 requests
+a day per account, so with many cloud-only Govee lights each is read less often.
+
+For testing only, `TUXRGB_GOVEE_CLOUD_URL` and `TUXRGB_LIFX_CLOUD_URL` point the cloud drivers at
+another server (for example a local stand-in) instead of `https://openapi.api.govee.com` and
+`https://api.lifx.com`. The key or token is sent to that server.

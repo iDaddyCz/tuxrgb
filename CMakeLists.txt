@@ -19,6 +19,7 @@ qt_add_executable(tuxrgb
     src/core/mdns.cpp src/core/mdns.h
     src/drivers/govee.cpp src/drivers/govee.h
     src/drivers/hue.cpp src/drivers/hue.h
+    src/drivers/huescenes.cpp src/drivers/huescenes.h
     src/drivers/wled.cpp src/drivers/wled.h
     src/drivers/lifx.cpp src/drivers/lifx.h
     src/drivers/wiz.cpp src/drivers/wiz.h
@@ -27,6 +28,8 @@ qt_add_executable(tuxrgb
     src/drivers/homeassistant.cpp src/drivers/homeassistant.h
     src/drivers/openrgb.cpp src/drivers/openrgb.h
     src/drivers/mcpclient.cpp src/drivers/mcpclient.h
+    src/drivers/goveecloud.cpp src/drivers/goveecloud.h
+    src/drivers/lifxcloud.cpp src/drivers/lifxcloud.h
     src/api/httpserver.cpp src/api/httpserver.h
     src/api/lightjson.cpp src/api/lightjson.h
     src/api/mcpserver.cpp src/api/mcpserver.h

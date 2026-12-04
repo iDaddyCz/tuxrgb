@@ -198,7 +198,7 @@ QList<QPair<QByteArray, QByteArray>> ApiServer::cors(const HttpRequest &r) const
 QJsonObject ApiServer::api() const {
     return {{"name", "TuxRGB"}, {"version", TUXRGB_VERSION}, {"instance", m_config->value("instanceId").toString()},
             {"lights", m_devices->count()}, {"events", QJsonArray::fromStringList(eventNames())},
-            {"endpoints", QJsonArray{"GET /api/v1/lights", "GET|PATCH /api/v1/lights/{id}", "POST /api/v1/lights/{id}/identify",
+            {"endpoints", QJsonArray{"GET /api/v1/lights", "GET|PATCH /api/v1/lights/{id}", "POST /api/v1/lights/{id}/identify", "GET /api/v1/lights/{id}/scenes",
                                      "POST /api/v1/scan", "GET|PATCH /api/v1/sync", "POST /api/v1/sync/start|stop|toggle",
                                      "GET /api/v1/events", "POST /mcp"}}};
 }
@@ -260,8 +260,9 @@ void ApiServer::routeLights(HttpConnection *c, const HttpRequest &r, const QStri
         c->respondJson(200, QJsonObject{{"lights", arr}}, h);
         return;
     }
-    bool identify = false;
+    bool identify = false, scenes = false;
     if (rest.endsWith("/identify")) { identify = true; rest.chop(9); }
+    else if (rest.endsWith("/scenes")) { scenes = true; rest.chop(7); }
     const QString needle = QUrl::fromPercentEncoding(rest.toUtf8());   // ids contain '/', sent raw or as %2F
     QList<Device *> list;
     if (Device *d = m_devices->byId(needle)) list << d;
@@ -272,6 +273,14 @@ void ApiServer::routeLights(HttpConnection *c, const HttpRequest &r, const QStri
         if (r.method != "POST") { c->respondJson(405, err("Use POST"), h); return; }
         for (Device *d : list) m_sync->identify(d);
         c->respondJson(202, QJsonObject{{"identifying", int(list.size())}}, h);
+        return;
+    }
+    if (scenes) {
+        if (r.method != "GET") { c->respondJson(405, err("Use GET; start a scene with PATCH {\"scene\": id}"), h); return; }
+        if (list.size() == 1) { c->respondJson(200, lightjson::scenes(list.first()), h); return; }
+        QJsonArray arr;
+        for (Device *d : list) arr << lightjson::scenes(d);
+        c->respondJson(200, QJsonObject{{"lights", arr}}, h);
         return;
     }
     if (r.method == "GET") {
@@ -288,7 +297,7 @@ void ApiServer::routeLights(HttpConnection *c, const HttpRequest &r, const QStri
     const QJsonValue body = parseBody(r.body, &ok);
     if (!ok || !body.isObject()) { c->respondJson(400, err("The body must be a JSON object"), h); return; }
     const QJsonObject change = body.toObject();
-    if (change.isEmpty()) { c->respondJson(400, err("Nothing to change: give on, brightness, color or color_temp_kelvin"), h); return; }
+    if (change.isEmpty()) { c->respondJson(400, err("Nothing to change: give on, brightness, color, color_temp_kelvin or scene"), h); return; }
     if (const QString e = lightjson::validateChange(change); !e.isEmpty()) { c->respondJson(400, err(e), h); return; }
     QJsonArray done, problems;
     for (Device *d : list) {

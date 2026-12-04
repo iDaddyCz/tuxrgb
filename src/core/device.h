@@ -56,8 +56,10 @@ class Device : public QObject {
     Q_PROPERTY(bool inSync READ inSync WRITE setInSync NOTIFY layoutChanged)
     Q_PROPERTY(QVariantList bars READ barsVariant NOTIFY layoutChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QVariantList sceneList READ scenes NOTIFY scenesChanged)
+    Q_PROPERTY(bool canScenes READ canScenes NOTIFY scenesChanged)
 public:
-    enum Cap { Power = 1, Dim = 2, Color = 4, Temp = 8, Sync = 16, Segments = 32, EditBars = 64 };
+    enum Cap { Power = 1, Dim = 2, Color = 4, Temp = 8, Sync = 16, Segments = 32, EditBars = 64, Scenes = 128 };
 
     Device(Driver *driver, const QString &uid);
 
@@ -79,12 +81,13 @@ public:
     int colorTemp() const { return m_colorTemp; }
     int minKelvin() const { return m_minKelvin; }
     int maxKelvin() const { return m_maxKelvin; }
-    int caps() const { return m_caps; }
+    int caps() const { return m_caps | (canScenes() ? Scenes : 0); }
     bool canDim() const { return m_caps & Dim; }
     bool canColor() const { return m_caps & Color; }
     bool canTemp() const { return m_caps & Temp; }
     bool canSync() const { return m_caps & Sync; }
     bool editableBars() const { return m_caps & EditBars; }
+    bool canScenes() const { return !scenes().isEmpty(); }
     int ledCount() const { return m_ledCount; }
     bool inSync() const { return m_inSync; }
     bool busy() const { return m_busy; }
@@ -110,6 +113,18 @@ public:
     Q_INVOKABLE void setBarCount(int index, int count);
     Q_INVOKABLE void addBar();
     Q_INVOKABLE void removeBar(int index);
+
+    // --- scenes and effects stored in the light, its bridge or its cloud account ---
+    // each entry: {id, name, category}; the list can arrive late (it is fetched) and change
+    virtual QVariantList scenes() const { return m_scenes; }
+    Q_INVOKABLE virtual void applyScene(const QString &id);
+    QString findScene(const QString &idOrName) const;   // the scene's id, or empty
+    // A list can come from another driver (a cloud account) while the light's own driver keeps
+    // sending its commands; `apply` starts a scene there.
+    void setScenes(const QVariantList &scenes, std::function<void(const QString &)> apply = {});
+    // lights that can show a fixed colour per segment (not a live stream)
+    virtual int paintableSegments() const { return 0; }
+    virtual void setSegmentColors(const QList<QColor> &) {}
 
     // --- for the sync engine ---
     virtual int maxStreamFps() const { return 20; }
@@ -146,6 +161,7 @@ signals:
     void changed();
     void layoutChanged();
     void configChanged();
+    void scenesChanged();
 
 protected:
     virtual void sendPower(bool) {}
@@ -156,6 +172,7 @@ protected:
     virtual void saveExtra(QJsonObject &) const {}
     virtual void loadExtra(const QJsonObject &) {}
     void enqueue(const QString &key, std::function<void()> fn, int gapMs = -1, bool coalesce = true);
+    void noteSceneStarted();   // a scene switches the light on; shown at once, read back later
     static QColor average(const QList<QColor> &colors);
 
     Driver *m_driver;
@@ -173,5 +190,7 @@ private:
     int m_brightness = 100, m_colorTemp = 0, m_caps = Power, m_minKelvin = 2000, m_maxKelvin = 9000, m_ledCount = 0;
     QColor m_color = Qt::white;
     QList<Bar> m_bars;
+    QVariantList m_scenes;
+    std::function<void(const QString &)> m_sceneApply;
     QElapsedTimer m_statusAt, m_hold;
 };
