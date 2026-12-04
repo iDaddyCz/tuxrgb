@@ -11,6 +11,8 @@
     <file>qml/SettingsApi.qml</file>
     <file>qml/SectionTitle.qml</file>
     <file>qml/Hint.qml</file>
+    <file>qml/LightControls.qml</file>
+    <file>qml/GroupPage.qml</file>
     <file>data/models.json</file>
     <file>data/cz.idaddy.TuxRGB.svg</file>
   </qresource>

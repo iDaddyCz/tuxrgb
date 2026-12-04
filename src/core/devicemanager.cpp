@@ -1,5 +1,6 @@
 #include "devicemanager.h"
 #include "config.h"
+#include "groups.h"
 #include <QJsonArray>
 
 Driver::Driver(DeviceManager *mgr) : QObject(mgr), m_mgr(mgr) {}
@@ -11,7 +12,9 @@ QNetworkAccessManager *Driver::nam() {
 Device *Driver::adopt(Device *d) { return m_mgr->adopt(d); }
 Device *Driver::findUid(const QString &uid) const { return m_mgr->byId(brand() + "/" + uid); }
 
-DeviceManager::DeviceManager(Config *config, QObject *parent) : QAbstractListModel(parent), m_config(config) {
+DeviceManager::DeviceManager(Config *config, QObject *parent)
+    : QAbstractListModel(parent), m_config(config), m_groups(new GroupManager(this)) {
+    m_groups->load();
     for (const QJsonValue &v : m_config->value("forgotten").toArray()) m_forgotten << v.toString();
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(300);
@@ -94,6 +97,7 @@ void DeviceManager::forget(QObject *obj) {
     if (!d || !m_devices.contains(d)) return;
     if (!m_forgotten.contains(d->id())) m_forgotten << d->id();
     m_config->setValue("forgotten", QJsonArray::fromStringList(m_forgotten));
+    m_groups->dropLight(d->id());
     remove(d);
 }
 
@@ -130,7 +134,10 @@ QList<Device *> DeviceManager::match(const QString &needle) const {
                  || d->name().contains(needle, Qt::CaseInsensitive))
             partial << d;
     }
-    return exact.isEmpty() ? partial : exact;
+    if (!exact.isEmpty()) return exact;
+    // a group name counts as exact: "desk" is the Desk group, not every light with "desk" in its name
+    if (LightGroup *g = m_groups->find(needle)) return g->lights();
+    return partial;
 }
 
 int DeviceManager::brandCount(const QString &brand) const {

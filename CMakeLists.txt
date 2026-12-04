@@ -15,6 +15,7 @@ qt_add_executable(tuxrgb
     src/core/config.cpp src/core/config.h
     src/core/device.cpp src/core/device.h
     src/core/devicemanager.cpp src/core/devicemanager.h
+    src/core/groups.cpp src/core/groups.h
     src/core/driver.h src/core/net.h
     src/core/mdns.cpp src/core/mdns.h
     src/drivers/govee.cpp src/drivers/govee.h
