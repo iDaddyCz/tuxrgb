@@ -3,10 +3,13 @@
 #include <QHostAddress>
 #include <QUdpSocket>
 
+class GoveeBle;
+class GoveeBleLink;
 class GoveeDriver;
 
 class GoveeDevice : public Device {
     Q_OBJECT
+    Q_PROPERTY(QString transport READ transport NOTIFY changed)   // lan | bluetooth
 public:
     GoveeDevice(GoveeDriver *drv, const QString &uid);
     QHostAddress host() const { return QHostAddress(address()); }
@@ -20,6 +23,16 @@ public:
     void streamKeepAlive() override;
     void streamEnd(const Snapshot &s) override;
     void restore(const Snapshot &s) override;
+    void poll() override;
+
+    // --- Bluetooth (goveeble.cpp) ---
+    QString bleMac() const;           // the last six bytes of the Govee id are the Bluetooth address
+    bool bluetoothOnly() const { return uid().count(':') == 5; }   // seen only over Bluetooth
+    QString transport() const { return viaBle() ? QStringLiteral("bluetooth") : QStringLiteral("lan"); }
+    void setLink(GoveeBleLink *link);
+    GoveeBleLink *link() const { return m_link; }
+    void lanReply() { m_lanMissed = 0; }
+    bool lanAlive() const;
 protected:
     void sendPower(bool on) override;
     void sendBrightness(int v) override;
@@ -29,13 +42,20 @@ protected:
     int commandGap(const QString &key) const override { return key == "brightness" ? 500 : key == "power" ? 250 : 150; }
 private:
     void razer(bool on, int gap);
+    bool viaBle() const;              // LAN first; Bluetooth when the LAN light is not answering
+    bool bleAlive() const;
+    void updateBleNote();
     GoveeDriver *m_govee;
+    GoveeBleLink *m_link = nullptr;
+    int m_lanMissed = 4;              // LAN polls without a reply; counts as gone until one arrives
+    QString m_bleNote, m_transport;
 };
 
 // Govee LAN API: discovery (multicast 239.255.255.250:4001), commands (UDP 4003),
 // replies (UDP 4002, from a random port, so a firewall must allow 4002 in).
 class GoveeDriver : public Driver {
     Q_OBJECT
+    Q_PROPERTY(QObject *bluetooth READ bluetooth CONSTANT)
 public:
     explicit GoveeDriver(DeviceManager *mgr);
     QString brand() const override { return "govee"; }
@@ -47,9 +67,12 @@ public:
     void send(const QHostAddress &to, const QString &cmd, const QJsonObject &data);
     static QString razerPacket(QByteArray body);
     bool listening() const { return m_listening; }
+    GoveeBle *ble() const { return m_ble; }
+    QObject *bluetooth() const;
 private:
     void readPending();
     QJsonObject m_models;
     QUdpSocket m_rx, m_tx;
     bool m_listening = false;
+    GoveeBle *m_ble = nullptr;
 };

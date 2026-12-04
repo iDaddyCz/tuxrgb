@@ -12,6 +12,7 @@ Flickable {
     readonly property QtObject ha: app.devices.driver("homeassistant")
     readonly property QtObject orgb: app.devices.driver("openrgb")
     readonly property QtObject mcp: app.devices.driver("mcp")
+    readonly property QtObject goveeBt: app.devices.driver("govee") ? app.devices.driver("govee").bluetooth : null
 
     ColumnLayout {
         id: col
@@ -50,6 +51,38 @@ Flickable {
                     text: [lights === 1 ? qsTr("1 light") : lights > 1 ? qsTr("%1 lights").arg(lights) : qsTr("None found"),
                            drv ? drv.status : ""].filter(t => t !== "").join("  ·  ")
                 }
+            }
+        }
+
+        SectionTitle { text: qsTr("Govee over Bluetooth"); visible: page.goveeBt !== null }
+        Hint {
+            visible: page.goveeBt !== null
+            text: qsTr("Govee lights are controlled over the network when LAN Control is on in the Govee Home app. Bluetooth reaches lights that have it off, and takes over when a light stops answering on the network. Screen sync always needs the network. Searching means a short Bluetooth scan every 30 seconds, which costs a little power.")
+        }
+        RowLayout {
+            visible: page.goveeBt !== null
+            Layout.fillWidth: true
+            spacing: 12
+            Switch {
+                text: qsTr("Use Bluetooth")
+                checked: page.goveeBt && page.goveeBt.enabled
+                onToggled: page.goveeBt.enabled = checked
+            }
+            Label {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                opacity: 0.8
+                text: page.goveeBt ? page.goveeBt.status : ""
+            }
+        }
+        RowLayout {
+            visible: page.goveeBt !== null && page.goveeBt.help !== ""
+            Layout.fillWidth: true
+            spacing: 8
+            Hint { text: page.goveeBt ? page.goveeBt.help : "" }
+            Button {
+                text: qsTr("Copy command")
+                onClicked: app.copyText(page.goveeBt.help.slice(page.goveeBt.help.lastIndexOf(": ") + 2))
             }
         }
 

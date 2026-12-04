@@ -38,6 +38,7 @@ Flickable {
                 Label {
                     opacity: 0.7
                     text: [page.light.brandTitle, page.light.model, page.light.address,
+                           page.light.transport === "bluetooth" ? qsTr("over Bluetooth") : "",
                            page.light.nameSource !== "" ? qsTr("name from %1").arg(page.light.nameSource) : "",
                            !page.light.online ? qsTr("not responding")
                            : page.light.busy ? qsTr("busy (screen sync or test)") : qsTr("connected")]

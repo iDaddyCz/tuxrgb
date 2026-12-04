@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network DBus Qml Quick QuickControls2 Svg)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network DBus Qml Quick QuickControls2 Svg Bluetooth)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 
@@ -18,6 +18,7 @@ qt_add_executable(tuxrgb
     src/core/driver.h src/core/net.h
     src/core/mdns.cpp src/core/mdns.h
     src/drivers/govee.cpp src/drivers/govee.h
+    src/drivers/goveeble.cpp src/drivers/goveeble.h
     src/drivers/hue.cpp src/drivers/hue.h
     src/drivers/wled.cpp src/drivers/wled.h
     src/drivers/lifx.cpp src/drivers/lifx.h
@@ -43,7 +44,7 @@ target_include_directories(tuxrgb PRIVATE src)
 target_compile_definitions(tuxrgb PRIVATE TUXRGB_VERSION="${PROJECT_VERSION}")
 target_compile_options(tuxrgb PRIVATE -Wall -Wextra)
 target_link_libraries(tuxrgb PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::DBus Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::DBus Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Bluetooth
     PkgConfig::PIPEWIRE)
 
 include(GNUInstallDirs)

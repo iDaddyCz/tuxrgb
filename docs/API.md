@@ -106,3 +106,23 @@ Settings → Brands and bridges → MCP servers connects to another MCP server a
 - Home Assistant's MCP server: `http://homeassistant.local:8123/api/mcp` with a long-lived token.
   It uses the HassTurnOn, HassTurnOff and HassLightSet tools, and colours are sent as the nearest
   colour name.
+
+## Govee lights over Bluetooth
+
+TuxRGB also reaches Govee lights over Bluetooth LE (Settings → Brands and bridges → Govee over
+Bluetooth). Lights carry one extra field, `transport`:
+
+- `"lan"`: commands go over the network (the normal case).
+- `"bluetooth"`: commands go over Bluetooth, either because the light was only seen there (LAN
+  Control is off for it) or because a LAN light has stopped answering on the network.
+
+A light seen only over Bluetooth has an id made of its Bluetooth address
+(`govee/AA:BB:CC:DD:EE:FF`) instead of the Govee device id, no `address`, and no `screen_sync`
+capability: Bluetooth is too slow for a stream. Its `note` says why it is Bluetooth-only and
+what to do. When the light later answers on the network, it is merged into the LAN light (a
+name given to it is kept) and gets a `light.removed` event under its Bluetooth id.
+
+Changes work the same over both transports, but a Bluetooth light first has to be connected
+(about one to three seconds), so `light.changed` with the light's own read-back comes later than
+on the LAN. TuxRGB lets go of the connection 30 s after the last change so the Govee Home app
+can connect.

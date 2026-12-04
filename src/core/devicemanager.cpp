@@ -18,7 +18,12 @@ DeviceManager::DeviceManager(Config *config, QObject *parent) : QAbstractListMod
     connect(&m_saveTimer, &QTimer::timeout, this, &DeviceManager::saveDevices);
 }
 
-void DeviceManager::addDriver(Driver *d) { m_drivers << d; }
+void DeviceManager::addDriver(Driver *d) {
+    // development aid: TUXRGB_DRIVERS=govee,hue keeps a test copy away from the other brands' lights
+    static const QStringList only = qEnvironmentVariable("TUXRGB_DRIVERS").split(',', Qt::SkipEmptyParts);
+    if (!only.isEmpty() && !only.contains(d->brand())) { delete d; return; }
+    m_drivers << d;
+}
 
 void DeviceManager::start() {
     const QJsonObject saved = m_config->section("devices");
