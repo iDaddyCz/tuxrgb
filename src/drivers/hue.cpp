@@ -71,7 +71,7 @@ void HueDevice::apply(const QJsonObject &l) {
     if (channels > 1) caps |= EditBars;   // gradient light: one part per channel
     setCaps(caps);
     // one whole-screen part, so screen sync has a zone to sample (a gradient light gets one per channel)
-    if (bars().isEmpty()) setDefaultBars({Bar{"all", false, qMax(1, channels)}});
+    setDefaultBars({Bar{"all", false, qMax(1, channels)}});   // no-op once a layout exists
     const QJsonObject ct = l.value("capabilities").toObject().value("control").toObject().value("ct").toObject();
     if (ct.contains("min")) setKelvinRange(1000000 / qMax(1, ct.value("max").toInt(500)), 1000000 / qMax(1, ct.value("min").toInt(153)));
     setModel(l.value("productname").toString(l.value("type").toString()), l.value("modelid").toString());

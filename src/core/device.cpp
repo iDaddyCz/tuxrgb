@@ -319,7 +319,20 @@ void Device::setModel(const QString &model, const QString &code) {
 }
 
 void Device::setKind(const QString &k) { if (k != m_kind) { m_kind = k; emit changed(); } }
-void Device::setCaps(int caps) { if (caps != m_caps) { m_caps = caps; emit changed(); } }
+void Device::setCaps(int caps) {
+    if (caps == m_caps) return;
+    m_caps = caps;
+    ensureSyncZone();
+    emit changed();
+}
+
+// A light that can follow the screen needs at least one zone to sample, or screen sync skips
+// it without a word. Drivers that know the light's layout replace this whole-screen default.
+void Device::ensureSyncZone() {
+    if (!(m_caps & Sync) || !m_bars.isEmpty()) return;
+    m_bars = {Bar{"all", false, 1}};
+    emit layoutChanged();
+}
 void Device::setNote(const QString &n) { if (n != m_note) { m_note = n; emit changed(); } }
 
 void Device::setKelvinRange(int min, int max) {
@@ -381,5 +394,6 @@ void Device::fromJson(const QJsonObject &o) {
         m_bars << bar;
     }
     m_hasLayout = !m_bars.isEmpty();
+    ensureSyncZone();
     loadExtra(o);
 }

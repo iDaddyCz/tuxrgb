@@ -155,6 +155,7 @@ public:
     void setModel(const QString &model, const QString &code = {});
     void setKind(const QString &k);
     void setCaps(int caps);
+    void ensureSyncZone();
     void setKelvinRange(int min, int max);
     void setNote(const QString &n);
     void setLedCount(int n);                         // also sets a default layout if none was saved
