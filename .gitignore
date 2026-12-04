@@ -12,3 +12,4 @@ packaging/aur/**/pkg/
 packaging/aur/**/*.pkg.tar.*
 packaging/aur/**/*.tar.gz
 packaging/aur/tuxrgb-git/tuxrgb/
+.claude/
