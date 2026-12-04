@@ -17,9 +17,12 @@ qt_add_executable(tuxrgb
     src/core/devicemanager.cpp src/core/devicemanager.h
     src/core/driver.h src/core/net.h
     src/core/mdns.cpp src/core/mdns.h
+    src/core/digestauth.cpp src/core/digestauth.h
     src/drivers/govee.cpp src/drivers/govee.h
     src/drivers/hue.cpp src/drivers/hue.h
     src/drivers/huescenes.cpp src/drivers/huescenes.h
+    src/drivers/hueentertainment.cpp src/drivers/hueentertainment.h
+    src/drivers/huestream.cpp src/drivers/huestream.h
     src/drivers/wled.cpp src/drivers/wled.h
     src/drivers/lifx.cpp src/drivers/lifx.h
     src/drivers/wiz.cpp src/drivers/wiz.h
@@ -48,6 +51,19 @@ target_compile_options(tuxrgb PRIVATE -Wall -Wextra)
 target_link_libraries(tuxrgb PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::DBus Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
     PkgConfig::PIPEWIRE)
+
+# Checks that need no lights: HueStream packets, Digest answers (RFC 7616 examples), and on request
+# a live Digest login against a test server and a DTLS PSK handshake (see tests/selftest.cpp).
+option(TUXRGB_TESTS "Build the tuxrgb-selftest program" OFF)
+if(TUXRGB_TESTS)
+    qt_add_executable(tuxrgb-selftest tests/selftest.cpp
+        src/core/digestauth.cpp src/core/digestauth.h src/drivers/huestream.cpp src/drivers/huestream.h)
+    target_include_directories(tuxrgb-selftest PRIVATE src)
+    target_compile_options(tuxrgb-selftest PRIVATE -Wall -Wextra)
+    target_link_libraries(tuxrgb-selftest PRIVATE Qt6::Core Qt6::Network)
+    enable_testing()
+    add_test(NAME selftest COMMAND tuxrgb-selftest)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS tuxrgb RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
