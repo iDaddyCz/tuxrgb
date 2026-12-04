@@ -12,6 +12,9 @@
 #include "drivers/yeelight.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -61,10 +64,48 @@ App::App(QObject *parent) : QObject(parent) {
     if (syncOnLaunch()) QTimer::singleShot(2500, &m_sync, &SyncEngine::start);
 }
 
-bool App::startAtLogin() const { return QFile::exists(autostartPath()); }
+// Inside a Flatpak, ~/.config/autostart is the sandbox's own and the session never reads it;
+// the Background portal writes the host's autostart entry instead.
+static bool inFlatpak() { return QFile::exists(QStringLiteral("/.flatpak-info")); }
+
+bool App::startAtLogin() const {
+    if (inFlatpak()) return m_config.value("startAtLogin").toBool();
+    return QFile::exists(autostartPath());
+}
+
+void App::requestAutostart(bool v) {
+    auto bus = QDBusConnection::sessionBus();
+    const QString portal = QStringLiteral("org.freedesktop.portal.Desktop");
+    const QString token = QStringLiteral("tuxrgb_bg%1").arg(QCoreApplication::applicationPid());
+    QString sender = bus.baseService().mid(1);
+    sender.replace('.', '_');
+    m_autostartRequest = QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);
+    bus.connect(portal, m_autostartRequest, "org.freedesktop.portal.Request", "Response", this,
+                SLOT(onAutostartResponse(uint,QVariantMap)));
+    QDBusMessage msg = QDBusMessage::createMethodCall(portal, QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                      QStringLiteral("org.freedesktop.portal.Background"),
+                                                      QStringLiteral("RequestBackground"));
+    msg << QString() << QVariantMap{{"handle_token", token},
+                                    {"reason", tr("Start TuxRGB in the tray when you log in")},
+                                    {"autostart", v},
+                                    {"commandline", QStringList{"tuxrgb", "--background"}}};
+    bus.asyncCall(msg);
+}
+
+void App::onAutostartResponse(uint response, const QVariantMap &results) {
+    QDBusConnection::sessionBus().disconnect(QStringLiteral("org.freedesktop.portal.Desktop"), m_autostartRequest,
+                                             "org.freedesktop.portal.Request", "Response", this,
+                                             SLOT(onAutostartResponse(uint,QVariantMap)));
+    m_config.setValue("startAtLogin", response == 0 && results.value("autostart").toBool());
+    emit settingsChanged();
+}
 
 void App::setStartAtLogin(bool v) {
     if (v == startAtLogin()) return;
+    if (inFlatpak()) {
+        requestAutostart(v);
+        return;   // settingsChanged follows the portal's answer
+    }
     if (v) {
         QDir().mkpath(QFileInfo(autostartPath()).absolutePath());
         QFile f(autostartPath());

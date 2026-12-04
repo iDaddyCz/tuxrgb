@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=TuxRGB
-GenericName=Govee light control
-Comment=Set up, control and screen-sync Govee lights
+GenericName=Smart light control
+Comment=Control smart lights and sync them with the screen
 Exec=tuxrgb
 Icon=cz.idaddy.TuxRGB
 Categories=Utility;Settings;HardwareSettings;
-Keywords=govee;lights;rgb;dreamview;ambient;
+Keywords=govee;hue;wled;lifx;wiz;yeelight;shelly;openrgb;lights;rgb;dreamview;ambient;sync;
 StartupWMClass=tuxrgb

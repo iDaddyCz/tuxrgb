@@ -1,0 +1,55 @@
+# Maintainer: iDaddyCz <https://github.com/iDaddyCz>
+pkgname=tuxrgb-git
+_pkgname=tuxrgb
+pkgver=0.1.0.r4.gf8d6b5b
+pkgrel=1
+pkgdesc='Control smart lights (Govee, Hue, WLED, LIFX, WiZ, Yeelight, Shelly, Home Assistant, OpenRGB) and sync them with the screen (git version)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/iDaddyCz/tuxrgb'
+license=('GPL-3.0-only')
+depends=(
+  'libgcc'
+  'libstdc++'
+  'glibc'
+  'hicolor-icon-theme'
+  'libpipewire'
+  'qt6-base'
+  'qt6-connectivity'
+  'qt6-declarative'
+  'qt6-svg'
+)
+makedepends=('cmake' 'ninja' 'git')
+optdepends=(
+  'qt6-wayland: native Wayland window'
+  'xdg-desktop-portal: screen sync (with the portal backend of your desktop)'
+  'bluez: Bluetooth LE lights'
+)
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+source=("$_pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  if git describe --tags --match 'v*' >/dev/null 2>&1; then
+    # 0.2.0.r5.gabc1234: five commits after the v0.2.0 tag
+    git describe --long --tags --match 'v*' --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  else
+    # no tag yet: version from CMakeLists.txt plus the commit count
+    local ver
+    ver=$(sed -n 's/^project(tuxrgb VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+    printf '%s.r%s.g%s' "$ver" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+  fi
+}
+
+build() {
+  cmake -S "$_pkgname" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -Wno-dev
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

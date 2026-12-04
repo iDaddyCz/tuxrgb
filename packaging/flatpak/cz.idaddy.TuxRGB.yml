@@ -1,0 +1,50 @@
+app-id: cz.idaddy.TuxRGB
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: tuxrgb
+
+finish-args:
+  # Windowing: Wayland, X11 only where Wayland is missing; GPU for Qt Quick
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Lights on the home network: UDP discovery and replies (Govee 4001-4003, LIFX 56700,
+  # WiZ 38899/38900, Yeelight 1982/1983, mDNS), HTTP to bridges, and the API on TCP 8780
+  - --share=network
+  # Bluetooth LE lights through BlueZ
+  - --allow=bluetooth
+  - --system-talk-name=org.bluez
+  # Tray icon (StatusNotifierItem). Qt registers the item under its unique bus name when it may
+  # not own org.kde.StatusNotifierItem-<pid>-<n>; Flatpak rejects that name as a wildcard and
+  # Flathub rejects --own-name=org.kde.*.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Not listed because Flatpak grants them already (flatpak-builder-lint rejects them):
+  #   --own-name=cz.idaddy.TuxRGB     the app id's own bus name (single instance, CLI, D-Bus API)
+  #   --talk-name=org.freedesktop.portal.*   ScreenCast (screen sync) and Background (start at login)
+  # No --filesystem=xdg-run/pipewire-0: screen sync gets its PipeWire connection as a file
+  # descriptor from the ScreenCast portal (OpenPipeWireRemote).
+  # The firewall cannot be changed from inside the sandbox. Detection runs `systemctl`, which
+  # the runtime does not have, so the firewall hint in Settings stays hidden in the Flatpak.
+
+modules:
+  - name: tuxrgb
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+    sources:
+      # Local and CI builds use the checkout this manifest lives in.
+      # For Flathub, replace with the release tag:
+      #   - type: git
+      #     url: https://github.com/iDaddyCz/tuxrgb.git
+      #     tag: v0.1.0
+      #     commit: <full commit hash of the tag>
+      - type: dir
+        path: ../..
+        skip:
+          - build
+          - build-appimage
+          - .flatpak-builder
+          - flatpak-build
+          - flatpak-repo
