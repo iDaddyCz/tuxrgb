@@ -1,0 +1,76 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    name: Arch build + AppImage
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git base-devel cmake ninja pkgconf curl file \
+            qt6-base qt6-declarative qt6-svg qt6-connectivity qt6-wayland \
+            libpipewire pipewire appstream desktop-file-utils
+
+      - uses: actions/checkout@v4
+
+      - name: Validate desktop file and AppStream metainfo
+        run: |
+          desktop-file-validate packaging/cz.idaddy.TuxRGB.desktop
+          appstreamcli validate --no-net packaging/cz.idaddy.TuxRGB.metainfo.xml
+
+      - name: Build and package AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: packaging/appimage/build-appimage.sh
+
+      - name: Upload AppImage
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuxRGB-x86_64.AppImage
+          path: build-appimage/TuxRGB-x86_64.AppImage
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak bundle
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      # bubblewrap inside the container needs the extra privileges
+      options: --privileged
+    steps:
+      - name: Install flatpak-builder
+        run: pacman -Syu --noconfirm --needed git flatpak flatpak-builder
+
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+            --force-clean --repo=flatpak-repo flatpak-build packaging/flatpak/cz.idaddy.TuxRGB.yml
+
+      - name: Bundle
+        run: |
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            flatpak-repo TuxRGB-x86_64.flatpak cz.idaddy.TuxRGB
+
+      - name: Upload Flatpak bundle
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuxRGB-x86_64.flatpak
+          path: TuxRGB-x86_64.flatpak
+          if-no-files-found: error

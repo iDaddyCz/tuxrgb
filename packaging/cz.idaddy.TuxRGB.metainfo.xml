@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 TuxRGB contributors -->
+<component type="desktop-application">
+  <id>cz.idaddy.TuxRGB</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+
+  <name>TuxRGB</name>
+  <summary>Control smart lights and sync them with the screen</summary>
+  <developer id="cz.idaddy">
+    <name>iDaddyCz</name>
+  </developer>
+
+  <description>
+    <p>
+      TuxRGB controls smart lights on your home network and makes them follow what is on
+      the screen, like Govee DreamView or Hue Sync. It finds lights by itself and talks to
+      them directly on the local network, without a cloud account.
+    </p>
+    <p>Supported lights:</p>
+    <ul>
+      <li>Govee (LAN API), with per-segment screen sync</li>
+      <li>Philips Hue bridges</li>
+      <li>WLED, with per-LED screen sync</li>
+      <li>LIFX, WiZ and Yeelight</li>
+      <li>Shelly Gen2+ relays, plugs and dimmers</li>
+      <li>Home Assistant light entities</li>
+      <li>OpenRGB for PC lighting</li>
+      <li>Lights exposed by other MCP servers</li>
+    </ul>
+    <p>
+      Screen sync works on any desktop with the ScreenCast portal (KDE Plasma, GNOME,
+      wlroots compositors and X11). Brightness, saturation, smoothing and edge depth can be
+      tuned, and each light is put back the way it was when sync stops.
+    </p>
+    <p>
+      TuxRGB runs in the system tray, can start at login and has a command line and a D-Bus
+      service. Its HTTP API offers REST, server-sent events, signed webhooks and an MCP
+      server, so scripts, home automation and AI agents can use the lights too.
+    </p>
+    <p>TuxRGB is independent and not affiliated with any light maker.</p>
+  </description>
+
+  <launchable type="desktop-id">cz.idaddy.TuxRGB.desktop</launchable>
+
+  <provides>
+    <binary>tuxrgb</binary>
+    <dbus type="user">cz.idaddy.TuxRGB</dbus>
+  </provides>
+
+  <url type="homepage">https://github.com/iDaddyCz/tuxrgb</url>
+  <url type="bugtracker">https://github.com/iDaddyCz/tuxrgb/issues</url>
+  <url type="vcs-browser">https://github.com/iDaddyCz/tuxrgb</url>
+
+  <categories>
+    <category>Utility</category>
+    <category>HardwareSettings</category>
+  </categories>
+  <keywords>
+    <keyword>govee</keyword>
+    <keyword>hue</keyword>
+    <keyword>wled</keyword>
+    <keyword>lifx</keyword>
+    <keyword>smart lights</keyword>
+    <keyword>ambient light</keyword>
+    <keyword>screen sync</keyword>
+  </keywords>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#c4c0f2</color>
+    <color type="primary" scheme_preference="dark">#1b1d2a</color>
+  </branding>
+
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <content_rating type="oars-1.1"/>
+
+  <!-- TODO(screenshots): add <screenshots> pointing at
+       https://raw.githubusercontent.com/iDaddyCz/tuxrgb/main/docs/screenshots/*.png once
+       screenshots without personal light names or addresses exist (Flathub requires them). -->
+
+  <releases>
+    <release version="0.1.0" date="2026-11-28">
+      <description>
+        <p>First release: Govee, Hue, WLED, LIFX, WiZ, Yeelight, Shelly, Home Assistant,
+        OpenRGB and MCP lights, screen sync through the ScreenCast portal, tray, D-Bus
+        service, command line, HTTP API with events, webhooks and MCP.</p>
+      </description>
+    </release>
+  </releases>
+</component>

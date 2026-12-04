@@ -49,6 +49,7 @@ target_link_libraries(tuxrgb PRIVATE
 include(GNUInstallDirs)
 install(TARGETS tuxrgb RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES packaging/cz.idaddy.TuxRGB.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/cz.idaddy.TuxRGB.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 configure_file(packaging/cz.idaddy.TuxRGB.service.in cz.idaddy.TuxRGB.service @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/cz.idaddy.TuxRGB.service DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
 install(FILES data/cz.idaddy.TuxRGB.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
