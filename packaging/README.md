@@ -42,9 +42,11 @@ linuxdeploy-plugin-qt (continuous builds) into `build-appimage/tools` the first 
     packaging/appimage/build-appimage.sh                # -> build-appimage/TuxRGB-x86_64.AppImage
     packaging/appimage/build-appimage.sh --appdir-only  # stage build-appimage/AppDir only, no downloads
 
-The AppImage bundles Qt (Wayland and X11), the QML modules, libpipewire with the client
-modules it loads, and the TLS plugins. It needs the glibc of the build system or newer, so
-build it on the oldest distribution you want to support.
+The AppImage bundles Qt (Wayland, X11 and offscreen), the QML modules and the TLS plugins.
+PipeWire is not bundled: the app uses the system's libpipewire, which every desktop with
+screen sharing has. It needs the glibc of the build system or newer, so build it on the
+oldest distribution you want to support. With `rsvg-convert` installed the AppImage also gets
+a PNG icon for file managers.
 
 ## AUR
 

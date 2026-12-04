@@ -53,28 +53,8 @@ done
 # TLS backends (HTTPS to Home Assistant, MCP servers)
 [[ -d $QT_PLUGINS/tls ]] && cp -a "$QT_PLUGINS/tls" "$APPDIR/usr/plugins/"
 
-# PipeWire: libpipewire itself is deployed as a dependency of the binary, but a client context
-# also loads modules and SPA plugins from fixed paths. Bundle what a client needs and point
-# PipeWire at them, so the bundled library never mixes with another version's plugins.
-PW_MODULE_DIR=$(pkg-config --variable=moduledir libpipewire-0.3 2>/dev/null || echo /usr/lib/pipewire-0.3)
-SPA_DIR=$(pkg-config --variable=plugindir libspa-0.2 2>/dev/null || echo /usr/lib/spa-0.2)
-PW_CONF_DIR=$(pkg-config --variable=prefix libpipewire-0.3 2>/dev/null || echo /usr)/share/pipewire
-mkdir -p "$APPDIR/usr/lib/pipewire-0.3" "$APPDIR/usr/lib/spa-0.2" "$APPDIR/usr/share/pipewire"
-for m in protocol-native client-node client-device adapter metadata session-manager rt; do
-    f="$PW_MODULE_DIR/libpipewire-module-$m.so"
-    [[ -f $f ]] && cp -a "$f" "$APPDIR/usr/lib/pipewire-0.3/"
-done
-for d in support videoconvert; do
-    [[ -d $SPA_DIR/$d ]] && cp -a "$SPA_DIR/$d" "$APPDIR/usr/lib/spa-0.2/"
-done
-[[ -f $PW_CONF_DIR/client.conf ]] && cp -a "$PW_CONF_DIR/client.conf" "$APPDIR/usr/share/pipewire/"
-mkdir -p "$APPDIR/apprun-hooks"
-cat > "$APPDIR/apprun-hooks/tuxrgb-pipewire.sh" <<'EOF'
-# Use the PipeWire client modules and SPA plugins bundled with the AppImage.
-export PIPEWIRE_MODULE_DIR="$APPDIR/usr/lib/pipewire-0.3"
-export SPA_PLUGIN_DIR="$APPDIR/usr/lib/spa-0.2"
-export PIPEWIRE_CONFIG_DIR="$APPDIR/usr/share/pipewire"
-EOF
+# PipeWire is not bundled: linuxdeploy leaves libpipewire to the system (it has to match the
+# running PipeWire), and the system's library loads its own modules and SPA plugins.
 
 if (( APPDIR_ONLY )); then
     echo "== AppDir staged in $APPDIR (--appdir-only: linuxdeploy not run)"
@@ -99,21 +79,56 @@ export PATH="$(dirname "$LINUXDEPLOY_PLUGIN_QT"):$PATH"
 # Containers usually have no FUSE
 [[ -e /dev/fuse ]] || export APPIMAGE_EXTRACT_AND_RUN=1
 
+# The strip inside linuxdeploy is older than the linker of current distributions and stops on
+# their libraries (unknown section .relr.dyn). The distribution's libraries are stripped already.
+export NO_STRIP=${NO_STRIP:-1}
+
 export QML_SOURCES_PATHS="$REPO/qml"
 export EXTRA_PLATFORM_PLUGINS="libqwayland.so"   # xcb is always deployed
 # Qt < 6.7 splits the Wayland platform plugin in two
 [[ -f $QT_PLUGINS/platforms/libqwayland.so ]] || EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
+# offscreen: lets the app run without a display (QT_QPA_PLATFORM=offscreen), for --grab and tests
+EXTRA_PLATFORM_PLUGINS+=";libqoffscreen.so"
+
+# linuxdeploy-plugin-qt deploys every image format plugin it finds. On a desktop system that
+# includes KDE's (HEIF, JPEG XL, RAW, ...) with their codec libraries, and one whose library is
+# missing stops the build. Show it a plugin directory that has only the formats the app uses.
+QT_PLUGINS_STAGED=$BUILD_DIR/qt-plugins
+rm -rf "$QT_PLUGINS_STAGED"
+mkdir -p "$QT_PLUGINS_STAGED/imageformats"
+for d in "$QT_PLUGINS"/*; do
+    [[ $(basename "$d") == imageformats ]] || ln -s "$d" "$QT_PLUGINS_STAGED/"
+done
+for f in svg gif ico jpeg; do
+    [[ -f $QT_PLUGINS/imageformats/libq$f.so ]] && cp -a "$QT_PLUGINS/imageformats/libq$f.so" "$QT_PLUGINS_STAGED/imageformats/"
+done
+cat > "$BUILD_DIR/qmake-appimage" <<EOF
+#!/bin/sh
+# qmake as linuxdeploy-plugin-qt sees it: the real one, with the staged plugin directory
+if [ "\$*" = "-query QT_INSTALL_PLUGINS" ]; then echo "$QT_PLUGINS_STAGED"; exit 0; fi
+"$QMAKE" "\$@" | sed "s|^QT_INSTALL_PLUGINS:.*|QT_INSTALL_PLUGINS:$QT_PLUGINS_STAGED|"
+EOF
+chmod +x "$BUILD_DIR/qmake-appimage"
+export QMAKE="$BUILD_DIR/qmake-appimage"
 
 deps_only=()
-for d in "$APPDIR"/usr/plugins/{wayland-*,tls} "$APPDIR/usr/lib/pipewire-0.3" "$APPDIR"/usr/lib/spa-0.2/*; do
+for d in "$APPDIR"/usr/plugins/{wayland-*,tls}; do
     [[ -d $d ]] && deps_only+=(--deploy-deps-only "$d")
 done
+
+# File managers show the AppImage with a PNG icon (.DirIcon); make one from the SVG if possible.
+icons=(--icon-file "$REPO/data/cz.idaddy.TuxRGB.svg")
+if command -v rsvg-convert >/dev/null; then
+    rsvg-convert -w 256 -h 256 "$REPO/data/cz.idaddy.TuxRGB.svg" -o "$BUILD_DIR/cz.idaddy.TuxRGB.png"
+    icons+=(--icon-file "$BUILD_DIR/cz.idaddy.TuxRGB.png")
+    cp "$BUILD_DIR/cz.idaddy.TuxRGB.png" "$APPDIR/.DirIcon"
+fi
 
 cd "$BUILD_DIR"
 "$LINUXDEPLOY" --appdir "$APPDIR" \
     --executable "$APPDIR/usr/bin/tuxrgb" \
     --desktop-file "$REPO/packaging/cz.idaddy.TuxRGB.desktop" \
-    --icon-file "$REPO/data/cz.idaddy.TuxRGB.svg" \
+    "${icons[@]}" \
     "${deps_only[@]}" \
     --plugin qt \
     --output appimage

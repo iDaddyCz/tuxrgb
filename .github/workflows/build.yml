@@ -21,7 +21,7 @@ jobs:
           pacman -Syu --noconfirm --needed \
             git base-devel cmake ninja pkgconf curl file \
             qt6-base qt6-declarative qt6-svg qt6-connectivity qt6-wayland \
-            libpipewire pipewire appstream desktop-file-utils
+            libpipewire pipewire librsvg appstream desktop-file-utils
 
       - uses: actions/checkout@v4
 
