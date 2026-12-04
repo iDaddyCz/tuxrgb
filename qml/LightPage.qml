@@ -39,7 +39,7 @@ Flickable {
                     opacity: 0.7
                     text: [page.light.brandTitle, page.light.model, page.light.address,
                            page.light.nameSource !== "" ? qsTr("name from %1").arg(page.light.nameSource) : "",
-                           !page.light.online ? qsTr("not responding")
+                           !page.light.online ? (page.light.needsPassword === true ? qsTr("needs a password") : qsTr("not responding"))
                            : page.light.busy ? qsTr("busy (screen sync or test)") : qsTr("connected")]
                           .filter(t => t !== "").join("  ·  ")
                 }
@@ -59,6 +59,32 @@ Flickable {
             wrapMode: Text.WordWrap
             opacity: 0.8
             text: page.light.note
+        }
+
+        // Shelly devices with a password
+        RowLayout {
+            visible: page.light.needsPassword === true || page.light.hasPassword === true
+            Layout.fillWidth: true
+            spacing: 12
+            Label { text: qsTr("Password"); Layout.preferredWidth: 96 }
+            TextField {
+                id: devicePassword
+                Layout.preferredWidth: 280
+                echoMode: TextInput.Password
+                placeholderText: page.light.hasPassword === true ? qsTr("Saved (type a new one to replace it)") : qsTr("Password of this Shelly")
+                onAccepted: if (text !== "") { page.light.setPassword(text); text = "" }
+            }
+            Button {
+                text: qsTr("Save")
+                enabled: devicePassword.text !== ""
+                onClicked: { page.light.setPassword(devicePassword.text); devicePassword.text = "" }
+            }
+            Button {
+                text: qsTr("Forget password")
+                visible: page.light.hasPassword === true
+                onClicked: page.light.setPassword("")
+            }
+            Item { Layout.fillWidth: true }
         }
 
         Label {

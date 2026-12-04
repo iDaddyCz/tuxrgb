@@ -23,12 +23,22 @@ void HueDevice::sendColor(const QColor &c) {
 
 void HueDevice::refresh() { m_hue->refreshBridge(bridgeId); }
 
+int HueDevice::maxStreamFps() const { return m_hue->entertainment()->covers(this) ? 25 : 10; }
+int HueDevice::streamRepeatMs() const { return m_hue->entertainment()->covers(this) ? 100 : 500; }
+
 void HueDevice::streamBegin(int brightness) {
     m_streamBrightness = brightness;
     enqueue("power", [this] { sendPower(true); });
+    m_hue->entertainment()->begin(this);
+}
+
+void HueDevice::streamEnd(const Snapshot &restoreTo) {
+    QPointer<HueDevice> self(this);
+    if (!m_hue->entertainment()->end(this, [self, restoreTo] { if (self) self->restore(restoreTo); })) restore(restoreTo);
 }
 
 void HueDevice::streamFrame(const QList<QColor> &colors) {
+    if (m_hue->entertainment()->frame(this, colors, m_streamBrightness)) return;
     const QColor c = average(colors);
     const int bri = qBound(1, int(c.valueF() * m_streamBrightness * 2.54), 254);
     QJsonObject st{{"bri", bri}, {"transitiontime", 1}};
@@ -56,7 +66,11 @@ void HueDevice::apply(const QJsonObject &l) {
     if (type.contains("dimmable") || type.contains("color") || type.contains("colour")) caps |= Dim;
     if (type.contains("extended color") || type == "color light") caps |= Color | Sync;
     if (type.contains("extended color") || type.contains("color temperature")) caps |= Temp;
+    const int channels = m_hue->entertainment()->channelCount(this);
+    if (channels > 1) caps |= EditBars;   // gradient light: one part per channel
     setCaps(caps);
+    // one whole-screen part, so screen sync has a zone to sample (a gradient light gets one per channel)
+    if (bars().isEmpty()) setDefaultBars({Bar{"all", false, qMax(1, channels)}});
     const QJsonObject ct = l.value("capabilities").toObject().value("control").toObject().value("ct").toObject();
     if (ct.contains("min")) setKelvinRange(1000000 / qMax(1, ct.value("max").toInt(500)), 1000000 / qMax(1, ct.value("min").toInt(153)));
     setModel(l.value("productname").toString(l.value("type").toString()), l.value("modelid").toString());
@@ -72,7 +86,7 @@ void HueDevice::apply(const QJsonObject &l) {
     reportState(s.value("on").toBool(), (s.value("bri").toInt(254) * 100 + 127) / 254, c, temp);
 }
 
-HueDriver::HueDriver(DeviceManager *mgr) : Driver(mgr) {
+HueDriver::HueDriver(DeviceManager *mgr) : Driver(mgr), m_entertainment(new HueEntertainment(this)) {
     connect(Mdns::instance(), &Mdns::found, this, [this](const QString &type, const QString &, const QString &address, int, const QStringList &txt) {
         if (type != "_hue._tcp") return;
         QString id;
@@ -91,8 +105,11 @@ HueDriver::HueDriver(DeviceManager *mgr) : Driver(mgr) {
 
 void HueDriver::start() {
     const QJsonObject s = config()->section("hue").value("bridges").toObject();
-    for (auto it = s.begin(); it != s.end(); ++it)
-        m_bridges[it.key()] = {it.value().toObject().value("host").toString(), it.value().toObject().value("user").toString(), {}, nullptr};
+    for (auto it = s.begin(); it != s.end(); ++it) {
+        const QJsonObject b = it.value().toObject();
+        m_bridges[it.key()] = {b.value("host").toString(), b.value("user").toString(), {}, nullptr,
+                               b.value("clientkey").toString(), b.value("area").toString(), b.value("appid").toString()};
+    }
     if (!m_bridges.isEmpty()) setStatus(tr("%n bridge(s) paired.", "", int(m_bridges.size())));
     emit bridgesChanged();
 }
@@ -100,7 +117,7 @@ void HueDriver::start() {
 void HueDriver::save() {
     QJsonObject b;
     for (auto it = m_bridges.cbegin(); it != m_bridges.cend(); ++it)
-        b[it.key()] = QJsonObject{{"host", it->host}, {"user", it->user}};
+        b[it.key()] = QJsonObject{{"host", it->host}, {"user", it->user}, {"clientkey", it->clientKey}, {"area", it->area}, {"appid", it->appId}};
     config()->setSection("hue", {{"bridges", b}});
     emit bridgesChanged();
 }
@@ -176,17 +193,23 @@ void HueDriver::pair(const QString &host) {
 
 void HueDriver::tryPair(const QString &host, int attempt) {
     QPointer<HueDriver> self(this);
-    const QJsonObject body{{"devicetype", "tuxrgb#" + QHostInfo::localHostName().left(19)}};
+    // generateclientkey: the bridge also hands out the key for Entertainment streaming
+    const QJsonObject body{{"devicetype", "tuxrgb#" + QHostInfo::localHostName().left(19)}, {"generateclientkey", true}};
     net::request(nam(), "POST", net::hostUrl(host).resolved(QUrl("/api")), QJsonDocument(body),
         [self, host, attempt](bool ok, int, const QJsonDocument &doc, const QByteArray &) {
             if (!self) return;
             const QJsonObject r = doc.array().first().toObject();
             const QString user = r.value("success").toObject().value("username").toString();
+            const QString clientKey = r.value("success").toObject().value("clientkey").toString();
             if (ok && !user.isEmpty()) {
-                net::get(self->nam(), net::hostUrl(host).resolved(QUrl("/api/config")), [self, host, user](bool, int, const QJsonDocument &cfg, const QByteArray &) {
+                net::get(self->nam(), net::hostUrl(host).resolved(QUrl("/api/config")), [self, host, user, clientKey](bool, int, const QJsonDocument &cfg, const QByteArray &) {
                     if (!self) return;
                     const QString id = cfg.object().value("bridgeid").toString(host).toLower();
-                    self->m_bridges[id] = {host, user, {}, nullptr};
+                    Bridge &b = self->m_bridges[id];   // pairing again keeps the chosen entertainment area
+                    b.host = host;
+                    b.user = user;
+                    b.clientKey = clientKey;
+                    b.appId.clear();
                     self->m_unpaired.removeAll(host);
                     self->save();
                     self->setStatus(tr("Paired with the Hue bridge at %1.").arg(host));

@@ -9,6 +9,8 @@ Flickable {
     ScrollBar.vertical: ScrollBar {}
 
     readonly property QtObject hue: app.devices.driver("hue")
+    readonly property QtObject ent: hue ? hue.entertainment : null
+    readonly property QtObject shelly: app.devices.driver("shelly")
     readonly property QtObject ha: app.devices.driver("homeassistant")
     readonly property QtObject orgb: app.devices.driver("openrgb")
     readonly property QtObject mcp: app.devices.driver("mcp")
@@ -75,6 +77,67 @@ Flickable {
                 text: qsTr("Unpair all")
                 visible: page.hue && page.hue.bridgeCount > 0
                 onClicked: page.hue.unpairAll()
+            }
+        }
+        Hint {
+            visible: page.ent && page.ent.bridges.length > 0
+            text: qsTr("Fast screen sync: pick an entertainment area and screen sync streams colours to the lights in it up to 25 times a second, instead of about 10 updates a second shared by every light on the bridge. Make areas in the Hue app (Settings → Entertainment areas). Lights outside the area get the slower updates.")
+        }
+        Repeater {
+            model: page.ent ? page.ent.bridges : []
+            ColumnLayout {
+                id: bridgeRow
+                required property var modelData
+                readonly property var choices: [{ id: "", name: qsTr("No streaming") }].concat(
+                    modelData.areas.map(a => ({ id: a.id, name: qsTr("%1 (%n light(s))", "", a.lights).arg(a.name) })))
+                Layout.fillWidth: true
+                spacing: 4
+                RowLayout {
+                    spacing: 8
+                    Label { text: qsTr("Bridge at %1").arg(bridgeRow.modelData.host) }
+                    ComboBox {
+                        visible: bridgeRow.modelData.hasKey
+                        Layout.preferredWidth: 280
+                        textRole: "name"
+                        model: bridgeRow.choices
+                        currentIndex: Math.max(0, bridgeRow.choices.findIndex(c => c.id === bridgeRow.modelData.area))
+                        onActivated: i => page.ent.selectArea(bridgeRow.modelData.id, bridgeRow.choices[i].id)
+                    }
+                    Button { visible: bridgeRow.modelData.hasKey; text: qsTr("Reload areas"); onClicked: page.ent.reload() }
+                    Button { visible: !bridgeRow.modelData.hasKey; text: qsTr("Pair again"); onClicked: page.ent.pairAgain(bridgeRow.modelData.id) }
+                }
+                Hint {
+                    visible: !bridgeRow.modelData.hasKey
+                    text: qsTr("This bridge was paired before TuxRGB could stream to it. Press the button on the bridge, then choose Pair again within 30 seconds. Your lights and settings stay as they are.")
+                }
+                Hint { visible: bridgeRow.modelData.status !== ""; text: bridgeRow.modelData.status }
+            }
+        }
+
+        SectionTitle { text: "Shelly" }
+        Hint {
+            text: qsTr("A Shelly with a password shows up as needing one. Enter it on that light's page, or set a default password here that TuxRGB tries on every Shelly without its own. The user name is always admin. Passwords stay in TuxRGB's settings file, readable only by you.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            TextField {
+                id: shellyPassword
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                placeholderText: page.shelly && page.shelly.hasDefaultPassword ? qsTr("Default password saved (type a new one to replace it)")
+                                                                               : qsTr("Default password for all Shelly devices")
+                onAccepted: if (text !== "") { page.shelly.setDefaultPassword(text); text = "" }
+            }
+            Button {
+                text: qsTr("Save")
+                enabled: shellyPassword.text !== ""
+                onClicked: { page.shelly.setDefaultPassword(shellyPassword.text); shellyPassword.text = "" }
+            }
+            Button {
+                text: qsTr("Remove")
+                visible: page.shelly && page.shelly.hasDefaultPassword
+                onClicked: page.shelly.setDefaultPassword("")
             }
         }
 

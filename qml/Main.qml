@@ -18,6 +18,8 @@ ApplicationWindow {
         else if (startPage !== "") view = startPage
     }
     onClosing: app.windowClosed()
+    // the shown light can go away by itself (a locked Shelly makes way for its outputs)
+    onCurrentLightChanged: if (!currentLight && view === "light") view = "sync"
 
     function kindIcon(kind) {
         return kind === "switch" ? "system-shutdown" : kind === "pc" ? "computer" : kind === "strip" ? "draw-line"

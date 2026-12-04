@@ -106,3 +106,19 @@ Settings → Brands and bridges → MCP servers connects to another MCP server a
 - Home Assistant's MCP server: `http://homeassistant.local:8123/api/mcp` with a long-lived token.
   It uses the HassTurnOn, HassTurnOff and HassLightSet tools, and colours are sent as the nearest
   colour name.
+
+## Password-protected Shelly devices and Hue Entertainment
+
+Neither adds a request; they change what some lights report.
+
+- A Shelly (Gen2 or newer) with a password that TuxRGB doesn't have, or that it refuses, is
+  `"online": false` with a `note` that says so. If TuxRGB has never seen its outputs, the device
+  is listed once as `shelly/<mac>-locked` until the password works; then that entry is removed
+  (`light.removed`) and its outputs are added (`light.added`). Passwords are entered in the app,
+  per device on the light's page or as a default in Settings → Brands and bridges, and are never
+  sent over the API. TuxRGB answers the device's HTTP Digest challenge (SHA-256, user `admin`).
+- A Hue light in the entertainment area chosen in Settings → Brands and bridges follows the screen
+  over the bridge's Entertainment stream (DTLS on UDP 2100, up to 25 updates a second) instead of
+  REST commands. A gradient light there can be split into parts, one per channel. A bridge paired
+  before this version has no stream key; pair it again to use the stream. Without it, or when
+  the stream can't start, screen sync uses REST as before.
