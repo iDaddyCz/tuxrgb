@@ -15,6 +15,7 @@ qt_add_executable(tuxrgb
     src/core/config.cpp src/core/config.h
     src/core/device.cpp src/core/device.h
     src/core/devicemanager.cpp src/core/devicemanager.h
+    src/core/groups.cpp src/core/groups.h
     src/core/driver.h src/core/net.h
     src/core/mdns.cpp src/core/mdns.h
     src/core/digestauth.cpp src/core/digestauth.h
@@ -41,6 +42,7 @@ qt_add_executable(tuxrgb
     src/sync/portalcapture.cpp src/sync/portalcapture.h
     src/sync/audiocapture.cpp src/sync/audiocapture.h
     src/sync/syncengine.cpp src/sync/syncengine.h
+    src/sync/syncprofiles.cpp src/sync/syncprofiles.h
     src/app/app.cpp src/app/app.h
     src/app/cli.cpp src/app/cli.h
     src/app/screenpreview.h

@@ -12,6 +12,7 @@
 #include "drivers/wiz.h"
 #include "drivers/wled.h"
 #include "drivers/yeelight.h"
+#include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
 #include <QDBusConnection>
@@ -202,6 +203,32 @@ void App::setupTray() {
     sync->setCheckable(true);
     connect(sync, &QAction::triggered, &m_sync, &SyncEngine::toggle);
     connect(&m_sync, &SyncEngine::stateChanged, sync, [this, sync] { sync->setChecked(m_sync.active()); });
+    // profiles and groups change rarely, so their menus are filled each time the menu opens
+    QMenu *profiles = menu->addMenu(tr("Screen sync profile"));
+    QMenu *groups = menu->addMenu(tr("Groups"));
+    connect(menu, &QMenu::aboutToShow, this, [this, profiles, groups] {
+        profiles->clear();
+        auto *choice = new QActionGroup(profiles);
+        for (const QJsonValue &v : m_sync.profiles()->profiles()) {
+            const QString id = v.toObject().value("id").toString();
+            QAction *a = profiles->addAction(v.toObject().value("name").toString(), this, [this, id] { m_sync.profiles()->activate(id); });
+            a->setCheckable(true);
+            a->setChecked(id == m_sync.profiles()->active());
+            choice->addAction(a);
+        }
+        groups->clear();
+        groups->menuAction()->setVisible(m_devices.groups()->count() > 0);
+        for (LightGroup *g : m_devices.groups()->groups()) {
+            QAction *a = groups->addAction(g->name());
+            a->setCheckable(true);
+            a->setChecked(g->on());
+            a->setEnabled(g->online() && !g->busy());
+            const QString id = g->id();
+            connect(a, &QAction::toggled, this, [this, id](bool on) {
+                if (LightGroup *grp = m_devices.groups()->byId(id)) grp->setOn(on);
+            });
+        }
+    });
     menu->addAction(tr("All lights off"), this, &App::allOff);
     menu->addSeparator();
     menu->addAction(tr("Quit"), qApp, &QCoreApplication::quit);
@@ -237,6 +264,20 @@ bool DBusApi::SetColorTemp(const QString &t, int kelvin) {
     return applyToDevices(m_app->devices(), t, [kelvin](Device *d) { d->setColorTemp(kelvin); });
 }
 bool DBusApi::SyncStart() { m_app->sync()->start(); return m_app->sync()->active(); }
+bool DBusApi::SyncStartProfile(const QString &profile) { return m_app->sync()->profiles()->start(profile); }
+bool DBusApi::SetSyncProfile(const QString &profile) { return m_app->sync()->profiles()->activate(profile); }
+QString DBusApi::SyncProfile() { return m_app->sync()->profiles()->activeName(); }
+QString DBusApi::ListProfiles() {
+    SyncProfiles *p = m_app->sync()->profiles();
+    QJsonArray arr;
+    for (const QJsonValue &v : p->profiles()) arr << p->toJson(v.toObject().value("id").toString());
+    return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+}
+QString DBusApi::ListGroups() {
+    QJsonArray arr;
+    for (LightGroup *g : m_app->devices()->groups()->groups()) arr << lightjson::group(g);
+    return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+}
 bool DBusApi::SyncStop() { m_app->sync()->stop(); return m_app->sync()->active(); }
 bool DBusApi::SyncToggle() { m_app->sync()->toggle(); return m_app->sync()->active(); }
 bool DBusApi::SyncActive() { return m_app->sync()->active(); }

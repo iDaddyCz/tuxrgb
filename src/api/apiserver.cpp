@@ -59,8 +59,37 @@ ApiServer::ApiServer(Config *config, DeviceManager *devices, SyncEngine *sync, Q
             m_lastState.insert(d->id(), digest);
             emitEvent("light.changed", now);
         }
+        const auto dirtyGroups = m_dirtyGroups;
+        m_dirtyGroups.clear();
+        for (const QString &id : dirtyGroups) {
+            LightGroup *g = m_devices->groups()->byId(id);
+            if (!g) continue;
+            const QJsonObject now = lightjson::group(g);
+            const QByteArray digest = QJsonDocument(now).toJson(QJsonDocument::Compact);
+            if (m_lastState.value("group:" + id) == digest) continue;
+            m_lastState.insert("group:" + id, digest);
+            emitEvent("group.changed", now);
+        }
     });
     connect(devices, &DeviceManager::deviceChanged, this, &ApiServer::lightChanged);
+    GroupManager *groups = devices->groups();
+    connect(groups, &GroupManager::groupChanged, this, [this](LightGroup *g) {
+        m_dirtyGroups.insert(g->id());
+        if (!m_flush.isActive()) m_flush.start();
+    });
+    connect(groups, &GroupManager::groupAdded, this, [this](LightGroup *g) {
+        const QJsonObject now = lightjson::group(g);
+        m_lastState.insert("group:" + g->id(), QJsonDocument(now).toJson(QJsonDocument::Compact));
+        emitEvent("group.added", now);
+    });
+    connect(groups, &GroupManager::groupRemoved, this, [this](const QString &id, const QString &name) {
+        m_dirtyGroups.remove(id);
+        m_lastState.remove("group:" + id);
+        emitEvent("group.removed", QJsonObject{{"id", id}, {"name", name}});
+    });
+    connect(sync->profiles(), &SyncProfiles::activeChanged, this, [this] {
+        emitEvent("sync.profile", m_sync->profiles()->toJson(m_sync->profiles()->active()));
+    });
     connect(devices, &DeviceManager::deviceAdded, this, [this](Device *d) {
         const QJsonObject now = lightjson::light(d);
         m_lastState.insert(d->id(), QJsonDocument(now).toJson(QJsonDocument::Compact));
@@ -88,7 +117,8 @@ ApiServer::ApiServer(Config *config, DeviceManager *devices, SyncEngine *sync, Q
 }
 
 QStringList ApiServer::eventNames() {
-    return {"light.changed", "light.added", "light.removed", "sync.changed", "sync.settings"};
+    return {"light.changed", "light.added", "light.removed", "sync.changed", "sync.settings",
+            "group.changed", "group.added", "group.removed", "sync.profile"};
 }
 
 void ApiServer::start() {
@@ -200,7 +230,9 @@ QJsonObject ApiServer::api() const {
             {"lights", m_devices->count()}, {"events", QJsonArray::fromStringList(eventNames())},
             {"endpoints", QJsonArray{"GET /api/v1/lights", "GET|PATCH /api/v1/lights/{id}", "POST /api/v1/lights/{id}/identify", "GET /api/v1/lights/{id}/scenes",
                                      "POST /api/v1/scan", "GET|PATCH /api/v1/sync", "POST /api/v1/sync/start|stop|toggle",
-                                     "GET /api/v1/events", "POST /mcp"}}};
+                                     "GET|PUT /api/v1/sync/profile", "GET|POST /api/v1/groups",
+                                     "GET|PATCH|DELETE /api/v1/groups/{id}", "GET|POST /api/v1/profiles",
+                                     "GET|PATCH|DELETE /api/v1/profiles/{id}", "GET /api/v1/events", "POST /mcp"}}};
 }
 
 void ApiServer::onRequest(HttpConnection *c, const HttpRequest &r) {
@@ -227,6 +259,14 @@ void ApiServer::onRequest(HttpConnection *c, const HttpRequest &r) {
     }
     if (path == "/api/v1/sync" || path.startsWith("/api/v1/sync/")) {
         routeSync(c, r, path.mid(QStringLiteral("/api/v1/sync").size() + 1));
+        return;
+    }
+    if (path == "/api/v1/groups" || path.startsWith("/api/v1/groups/")) {
+        routeGroups(c, r, path.mid(QStringLiteral("/api/v1/groups").size() + 1));
+        return;
+    }
+    if (path == "/api/v1/profiles" || path.startsWith("/api/v1/profiles/")) {
+        routeProfiles(c, r, path.mid(QStringLiteral("/api/v1/profiles").size() + 1));
         return;
     }
     if (path == "/api/v1/scan") {
@@ -319,8 +359,13 @@ void ApiServer::routeSync(HttpConnection *c, const HttpRequest &r, const QString
             const QJsonValue body = parseBody(r.body, &ok);
             if (!ok || !body.isObject()) { c->respondJson(400, err("The body must be a JSON object"), h); return; }
             QJsonObject settings = body.toObject();
-            // {"active": true} starts or stops; anything else is a setting
+            // {"active": true} starts or stops, {"profile": "game"} switches; anything else is a setting
             const QJsonValue active = settings.take("active");
+            const QString profile = settings.take("profile").toString();
+            if (!profile.isEmpty() && !m_sync->profiles()->activate(profile)) {
+                c->respondJson(404, err(QStringLiteral("No profile \"%1\"").arg(profile)), h);
+                return;
+            }
             if (const QString e = lightjson::applySyncSettings(m_sync, settings); !e.isEmpty()) { c->respondJson(400, err(e), h); return; }
             if (active.isBool()) active.toBool() ? m_sync->start() : m_sync->stop();
             c->respondJson(200, lightjson::sync(m_sync, m_devices), h);
@@ -329,12 +374,160 @@ void ApiServer::routeSync(HttpConnection *c, const HttpRequest &r, const QString
         c->respondJson(405, err("Use GET or PATCH"), h);
         return;
     }
-    if (r.method != "POST") { c->respondJson(405, err("Use POST"), h); return; }
-    if (rest == "start") m_sync->start();
+    SyncProfiles *profiles = m_sync->profiles();
+    if (rest == "profile" && r.method == "GET") { c->respondJson(200, profiles->toJson(profiles->active()), h); return; }
+    if (r.method != "POST" && !(rest == "profile" && (r.method == "PUT" || r.method == "PATCH"))) {
+        c->respondJson(405, err(rest == "profile" ? "Use GET or PUT" : "Use POST"), h);
+        return;
+    }
+    // start and profile take {"profile": "<id or name>"}
+    bool ok = false;
+    const QJsonValue body = parseBody(r.body, &ok);
+    if (!ok || !body.isObject()) { c->respondJson(400, err("The body must be a JSON object"), h); return; }
+    const QString profile = body.toObject().value("profile").toString();
+    if (rest == "profile" && profile.isEmpty()) { c->respondJson(400, err("Give {\"profile\": \"<id or name>\"}"), h); return; }
+    if (!profile.isEmpty() && profiles->find(profile).isEmpty()) {
+        c->respondJson(404, err(QStringLiteral("No profile \"%1\". GET /api/v1/profiles lists them.").arg(profile)), h);
+        return;
+    }
+    if (rest == "start") profiles->start(profile);
+    else if (rest == "profile") profiles->activate(profile);
     else if (rest == "stop") m_sync->stop();
     else if (rest == "toggle") m_sync->toggle();
-    else { c->respondJson(404, err("Use /sync/start, /sync/stop or /sync/toggle"), h); return; }
+    else { c->respondJson(404, err("Use /sync/start, /sync/stop, /sync/toggle or /sync/profile"), h); return; }
     c->respondJson(200, lightjson::sync(m_sync, m_devices), h);
+}
+
+namespace {
+// Light ids for a group: each entry is a light id or anything a light can be matched by.
+QStringList resolveMembers(DeviceManager *mgr, const QJsonValue &v, QString *error) {
+    if (!v.isArray()) { *error = "\"members\" must be a list of light ids"; return {}; }
+    QStringList ids;
+    for (const QJsonValue &m : v.toArray()) {
+        const QString s = m.toString().trimmed();
+        if (Device *d = mgr->byId(s)) { ids << d->id(); continue; }
+        const QList<Device *> found = s.isEmpty() ? QList<Device *>() : mgr->match(s);
+        if (found.isEmpty()) { *error = QStringLiteral("No light matches \"%1\"").arg(s); return {}; }
+        for (Device *d : found) ids << d->id();
+    }
+    ids.removeDuplicates();
+    return ids;
+}
+}
+
+void ApiServer::routeGroups(HttpConnection *c, const HttpRequest &r, const QString &rest) {
+    const auto h = cors(r);
+    GroupManager *groups = m_devices->groups();
+    bool ok = false;
+    const QJsonValue body = parseBody(r.body, &ok);
+    const bool writes = r.method == "POST" || r.method == "PATCH" || r.method == "PUT";
+    if (writes && (!ok || !body.isObject())) { c->respondJson(400, err("The body must be a JSON object"), h); return; }
+    QJsonObject change = body.toObject();
+
+    if (rest.isEmpty()) {
+        if (r.method == "GET") {
+            QJsonArray arr;
+            for (LightGroup *g : groups->groups()) arr << lightjson::group(g);
+            c->respondJson(200, QJsonObject{{"groups", arr}}, h);
+            return;
+        }
+        if (r.method != "POST") { c->respondJson(405, err("Use GET or POST"), h); return; }
+        const QString name = change.value("name").toString().trimmed();
+        if (name.isEmpty()) { c->respondJson(400, err("Give a \"name\""), h); return; }
+        if (groups->find(name)) { c->respondJson(409, err(QStringLiteral("There is already a group called \"%1\"").arg(name)), h); return; }
+        QString e;
+        const QStringList members = change.contains("members") ? resolveMembers(m_devices, change.value("members"), &e) : QStringList();
+        if (!e.isEmpty()) { c->respondJson(400, err(e), h); return; }
+        c->respondJson(201, lightjson::group(groups->create(name, members)), h);
+        return;
+    }
+
+    const QString needle = QUrl::fromPercentEncoding(rest.toUtf8());
+    LightGroup *g = groups->find(needle);
+    if (!g) { c->respondJson(404, err(QStringLiteral("No group \"%1\". GET /api/v1/groups lists them.").arg(needle)), h); return; }
+    if (r.method == "GET") { c->respondJson(200, lightjson::group(g), h); return; }
+    if (r.method == "DELETE") {
+        const QString id = g->id();
+        groups->remove(g);
+        c->respondJson(200, QJsonObject{{"deleted", id}}, h);
+        return;
+    }
+    if (!writes) { c->respondJson(405, err("Use GET, PATCH or DELETE"), h); return; }
+
+    // name and members first, so a single request can rename, regroup and switch on
+    const QJsonValue name = change.take("name"), members = change.take("members");
+    if (!name.isUndefined()) {
+        const QString n = name.toString().trimmed();
+        if (n.isEmpty()) { c->respondJson(400, err("\"name\" can't be empty"), h); return; }
+        if (LightGroup *other = groups->find(n); other && other != g) {
+            c->respondJson(409, err(QStringLiteral("There is already a group called \"%1\"").arg(n)), h);
+            return;
+        }
+    }
+    QString e;
+    const QStringList ids = members.isUndefined() ? QStringList() : resolveMembers(m_devices, members, &e);
+    if (e.isEmpty() && !change.isEmpty()) e = lightjson::validateChange(change);
+    if (!e.isEmpty()) { c->respondJson(400, err(e), h); return; }
+    if (name.isUndefined() && members.isUndefined() && change.isEmpty()) {
+        c->respondJson(400, err("Nothing to change: give name, members, on, brightness, color or color_temp_kelvin"), h);
+        return;
+    }
+    if (!name.isUndefined()) g->setName(name.toString());
+    if (!members.isUndefined()) g->setMembers(ids);
+    QJsonObject out;
+    int status = 200;
+    if (!change.isEmpty()) {
+        out = lightjson::applyGroupChange(g, change);
+        if (out.value("lights").toArray().isEmpty()) status = 409;
+    }
+    out["group"] = lightjson::group(g);
+    c->respondJson(status, out, h);
+}
+
+void ApiServer::routeProfiles(HttpConnection *c, const HttpRequest &r, const QString &rest) {
+    const auto h = cors(r);
+    SyncProfiles *profiles = m_sync->profiles();
+    bool ok = false;
+    const QJsonValue body = parseBody(r.body, &ok);
+    const bool writes = r.method == "POST" || r.method == "PATCH" || r.method == "PUT";
+    if (writes && (!ok || !body.isObject())) { c->respondJson(400, err("The body must be a JSON object"), h); return; }
+    QJsonObject fields = body.toObject();
+
+    if (rest.isEmpty()) {
+        if (r.method == "GET") {
+            QJsonArray arr;
+            for (const QJsonValue &p : profiles->profiles()) arr << profiles->toJson(p.toObject().value("id").toString());
+            c->respondJson(200, QJsonObject{{"active", profiles->active()}, {"profiles", arr}}, h);
+            return;
+        }
+        if (r.method != "POST") { c->respondJson(405, err("Use GET or POST"), h); return; }
+        // a new profile starts as a copy of the active one
+        const QString name = fields.take("name").toString().trimmed();
+        if (name.isEmpty()) { c->respondJson(400, err("Give a \"name\""), h); return; }
+        if (!profiles->find(name).isEmpty()) { c->respondJson(409, err(QStringLiteral("There is already a profile called \"%1\"").arg(name)), h); return; }
+        const QString id = profiles->create(name);
+        if (const QString e = profiles->update(id, fields); !e.isEmpty()) {
+            profiles->remove(id);
+            c->respondJson(400, err(e), h);
+            return;
+        }
+        c->respondJson(201, profiles->toJson(id), h);
+        return;
+    }
+
+    const QString needle = QUrl::fromPercentEncoding(rest.toUtf8());
+    const QString id = profiles->find(needle);
+    if (id.isEmpty()) { c->respondJson(404, err(QStringLiteral("No profile \"%1\". GET /api/v1/profiles lists them.").arg(needle)), h); return; }
+    if (r.method == "GET") { c->respondJson(200, profiles->toJson(id), h); return; }
+    if (r.method == "DELETE") {
+        if (profiles->profiles().size() < 2) { c->respondJson(409, err("The last profile can't be deleted"), h); return; }
+        profiles->remove(id);
+        c->respondJson(200, QJsonObject{{"deleted", id}}, h);
+        return;
+    }
+    if (!writes) { c->respondJson(405, err("Use GET, PATCH or DELETE"), h); return; }
+    if (const QString e = profiles->update(id, fields); !e.isEmpty()) { c->respondJson(400, err(e), h); return; }
+    c->respondJson(200, profiles->toJson(id), h);
 }
 
 // MCP Streamable HTTP transport. Replies are always plain JSON (allowed by the spec); there are

@@ -1,6 +1,7 @@
 #pragma once
 #include "device.h"
 #include "driver.h"
+#include "groups.h"
 #include <QAbstractListModel>
 #include <QTimer>
 
@@ -12,6 +13,7 @@ class DeviceManager : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int replies READ replies NOTIFY repliesChanged)
     Q_PROPERTY(QVariantList drivers READ driversVariant CONSTANT)
+    Q_PROPERTY(GroupManager *groups READ groups CONSTANT)
 public:
     enum Roles { DeviceRole = Qt::UserRole + 1 };
     explicit DeviceManager(Config *config, QObject *parent = nullptr);
@@ -28,6 +30,8 @@ public:
     Config *config() const { return m_config; }
     const QList<Device *> &devices() const { return m_devices; }
     const QList<Driver *> &driverList() const { return m_drivers; }
+    GroupManager *groups() const { return m_groups; }
+    // Lights by id, exact name, IP address, group name, brand, model code, part of a name, or "all".
     QList<Device *> match(const QString &needle) const;
     Device *find(const QString &needle) const { return match(needle).value(0); }
     Device *byId(const QString &id) const;
@@ -55,6 +59,7 @@ private:
     Config *m_config;
     QList<Driver *> m_drivers;
     QList<Device *> m_devices;
+    GroupManager *m_groups;
     QStringList m_forgotten;
     QTimer m_scanTimer, m_pollTimer, m_saveTimer;
     int m_replies = 0;

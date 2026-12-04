@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 Flickable {
@@ -11,12 +10,6 @@ Flickable {
     contentHeight: col.implicitHeight + 48
     clip: true
     ScrollBar.vertical: ScrollBar {}
-
-    ColorDialog {
-        id: colorDialog
-        title: qsTr("Light colour")
-        onAccepted: page.light.color = selectedColor
-    }
 
     ColumnLayout {
         id: col
@@ -95,54 +88,10 @@ Flickable {
             text: qsTr("Screen sync is using this light. Stop screen sync to set its colour by hand.")
         }
 
-        ColumnLayout {
+        LightControls {
             Layout.fillWidth: true
-            spacing: 14
+            target: page.light
             enabled: page.light.online && !page.light.busy
-
-            LabeledSlider {
-                visible: page.light.canDim
-                Layout.fillWidth: true
-                label: qsTr("Brightness")
-                from: 1; to: 100
-                value: page.light.brightness
-                valueText: Math.round(value) + " %"
-                onMoved: v => page.light.brightness = Math.round(v)
-            }
-
-            RowLayout {
-                visible: page.light.canColor
-                Layout.fillWidth: true
-                spacing: 12
-                Label { text: qsTr("Colour"); Layout.preferredWidth: 96 }
-                Repeater {
-                    model: ["#ff0000", "#ff7a00", "#ffd000", "#00d060", "#00c8ff", "#0050ff", "#8a2be2", "#ff3ea5", "#ffffff"]
-                    Rectangle {
-                        required property string modelData
-                        width: 28; height: 28; radius: 14
-                        color: modelData
-                        border.width: Qt.colorEqual(page.light.color, modelData) && page.light.colorTemp === 0 ? 3 : 1
-                        border.color: border.width > 1 ? page.palette.highlight : page.palette.mid
-                        TapHandler { onTapped: page.light.color = parent.modelData }
-                    }
-                }
-                Button {
-                    text: qsTr("Custom…")
-                    icon.name: "color-picker"
-                    onClicked: { colorDialog.selectedColor = page.light.color; colorDialog.open() }
-                }
-                Item { Layout.fillWidth: true }
-            }
-
-            LabeledSlider {
-                visible: page.light.canTemp
-                Layout.fillWidth: true
-                label: qsTr("White")
-                from: page.light.minKelvin; to: page.light.maxKelvin; stepSize: 100
-                value: page.light.colorTemp > 0 ? page.light.colorTemp : Math.round((page.light.minKelvin + page.light.maxKelvin) / 200) * 100
-                valueText: page.light.colorTemp > 0 ? Math.round(value) + " K" : qsTr("off")
-                onMoved: v => page.light.colorTemp = Math.round(v)
-            }
 
             // scenes and effects stored in the light, its bridge or its cloud account
             RowLayout {

@@ -66,6 +66,43 @@ Flickable {
                   : qsTr("No light is set to follow the screen. Open a light and tick “Use this light for screen sync”.")
         }
 
+        // screen sync profiles: the sliders below always change the one chosen here
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            Label { text: qsTr("Profile"); Layout.preferredWidth: 96 }
+            ComboBox {
+                Layout.preferredWidth: 180
+                model: page.sync.profiles.list
+                textRole: "name"
+                currentIndex: page.sync.profiles.list.findIndex(p => p.active)
+                onActivated: i => page.sync.profiles.activate(model[i].id)
+            }
+            ToolButton {
+                icon.name: "document-edit"
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Name, apps that start it, and lights")
+                onClicked: profileDialog.openFor(page.sync.profiles.active)
+            }
+            ToolButton {
+                icon.name: "list-add"
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("New profile, starting as a copy of this one")
+                onClicked: {
+                    const id = page.sync.profiles.create(qsTr("New profile"))
+                    page.sync.profiles.activate(id)
+                    profileDialog.openFor(id)
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.7
+                text: page.sync.profiles.ruleNote !== "" ? page.sync.profiles.ruleNote : qsTr("The sliders below change this profile.")
+            }
+        }
+        SyncProfileDialog { id: profileDialog }
+
         GridLayout {
             Layout.fillWidth: true
             columns: width > 620 ? 2 : 1

@@ -33,7 +33,9 @@ QJsonObject annotations(const QString &title, bool readOnly, bool idempotent = t
 }
 
 const QJsonObject kLightArg{{"type", "string"},
-    {"description", "Light id (e.g. \"govee/D1:2C:...\"), exact name, IP address, brand (e.g. \"hue\"), model code, part of a name, or \"all\". Use list_lights to see ids."}};
+    {"description", "Light id (e.g. \"govee/D1:2C:...\"), exact name, IP address, group name, brand (e.g. \"hue\"), model code, part of a name, or \"all\". Use list_lights to see ids."}};
+const QJsonObject kGroupArg{{"type", "string"}, {"description", "Group id or name (e.g. \"desk\"). Use list_groups to see them."}};
+const QJsonObject kProfileArg{{"type", "string"}, {"description", "Screen sync profile id or name (e.g. \"game\"). Use list_profiles to see them."}};
 }
 
 McpEndpoint::McpEndpoint(Config *config, DeviceManager *devices, SyncEngine *sync, QObject *parent)
@@ -53,6 +55,7 @@ QJsonArray McpEndpoint::tools() {
     const QJsonObject syncOut{{"type", "object"}, {"properties", QJsonObject{
         {"state", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"off", "starting", "running", "error"}}}},
         {"active", QJsonObject{{"type", "boolean"}}}, {"lights", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}}},
+        {"profile", QJsonObject{{"type", "string"}, {"description", "Active profile id"}}},
         {"settings", QJsonObject{{"type", "object"}}}}}, {"required", QJsonArray{"state", "active"}}};
     const QJsonObject sceneSchema{{"type", "object"}, {"properties", QJsonObject{
         {"id", QJsonObject{{"type", "string"}}}, {"name", QJsonObject{{"type", "string"}}}, {"category", QJsonObject{{"type", "string"}}}}}};
@@ -60,6 +63,20 @@ QJsonArray McpEndpoint::tools() {
         {"lights", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "object"}, {"properties", QJsonObject{
             {"id", QJsonObject{{"type", "string"}}}, {"name", QJsonObject{{"type", "string"}}},
             {"scenes", QJsonObject{{"type", "array"}, {"items", sceneSchema}}}}}}}}}}}};
+    const QJsonObject profilesOut{{"type", "object"}, {"required", QJsonArray{"active", "profiles"}}, {"properties", QJsonObject{
+        {"active", QJsonObject{{"type", "string"}}},
+        {"profiles", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "object"}, {"properties", QJsonObject{
+            {"id", QJsonObject{{"type", "string"}}}, {"name", QJsonObject{{"type", "string"}}}, {"active", QJsonObject{{"type", "boolean"}}},
+            {"settings", QJsonObject{{"type", "object"}}},
+            {"lights", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}}},
+            {"apps", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}}}}}}}}}}}};
+    const QJsonObject groupsOut{{"type", "object"}, {"required", QJsonArray{"groups"}}, {"properties", QJsonObject{
+        {"groups", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "object"}, {"properties", QJsonObject{
+            {"id", QJsonObject{{"type", "string"}}}, {"name", QJsonObject{{"type", "string"}}},
+            {"members", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}}},
+            {"online", QJsonObject{{"type", "boolean"}}}, {"on", QJsonObject{{"type", "boolean"}}},
+            {"brightness", QJsonObject{{"type", "integer"}}}, {"color", QJsonObject{{"type", "string"}}},
+            {"capabilities", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}}}}}}}}}}}};
     return {
         QJsonObject{{"name", "list_lights"}, {"title", "List lights"},
             {"description", "List the lights TuxRGB controls (all brands) with their state and what each can do."},
@@ -92,15 +109,19 @@ QJsonArray McpEndpoint::tools() {
             {"description", "Whether screen sync (lights following the colours at the screen edges, or the music the computer plays) is running, which lights take part, and its settings."},
             {"inputSchema", schema({})}, {"outputSchema", syncOut}, {"annotations", annotations("Screen sync status", true)}},
         QJsonObject{{"name", "sync_start"}, {"title", "Start screen sync"},
-            {"description", "Start screen sync. The first time, the desktop asks the person at the computer which screen to share (not when the source is music only)."},
-            {"inputSchema", schema({})}, {"outputSchema", syncOut}, {"annotations", annotations("Start screen sync", false)}},
+            {"description", "Start screen sync. The first time, the desktop asks the person at the computer which screen to share (not when the source is music only). "
+                            "Give a profile (see list_profiles) to switch to it first; if sync already runs, it just switches."},
+            {"inputSchema", schema({{"profile", kProfileArg}})}, {"outputSchema", syncOut}, {"annotations", annotations("Start screen sync", false)}},
         QJsonObject{{"name", "sync_stop"}, {"title", "Stop screen sync"},
             {"description", "Stop screen sync and put every light back the way it was before."},
             {"inputSchema", schema({})}, {"outputSchema", syncOut}, {"annotations", annotations("Stop screen sync", false)}},
         QJsonObject{{"name", "set_sync_settings"}, {"title", "Change screen sync settings"},
-            {"description", "Change how screen sync looks. Give only the settings to change."},
+            {"description", "Change how screen sync looks. Give only the settings to change. The settings belong to the active "
+                            "profile; give profile to switch to another one first."},
             {"inputSchema", schema({
+                {"profile", kProfileArg},
                 {"brightness", QJsonObject{{"type", "integer"}, {"minimum", 1}, {"maximum", 100}}},
+                {"fps", QJsonObject{{"type", "integer"}, {"minimum", 5}, {"maximum", 60}, {"description", "Screen pictures per second"}}},
                 {"saturation", QJsonObject{{"type", "number"}, {"minimum", 0.5}, {"maximum", 2.5}, {"description", "Colour boost; 1 = as on screen"}}},
                 {"smoothing", QJsonObject{{"type", "number"}, {"minimum", 0}, {"maximum", 0.95}, {"description", "Higher is calmer and slower"}}},
                 {"depth", QJsonObject{{"type", "number"}, {"minimum", 0.02}, {"maximum", 0.5}, {"description", "How far into the screen the edges are sampled"}}},
@@ -111,6 +132,24 @@ QJsonArray McpEndpoint::tools() {
                     {"description", "With source music: spectrum = bass to treble along each light, pulse = flash a new colour on every beat, glow = one slowly changing colour that follows the loudness"}}},
                 {"sensitivity", QJsonObject{{"type", "number"}, {"minimum", 0.25}, {"maximum", 3}, {"description", "How strongly the lights react to the music; 1 = normal"}}}})},
             {"outputSchema", syncOut}, {"annotations", annotations("Change screen sync settings", false)}},
+        QJsonObject{{"name", "list_profiles"}, {"title", "List screen sync profiles"},
+            {"description", "List the screen sync profiles (such as Desktop, Game, Film): their settings, which lights take part "
+                            "(empty = every light set to follow the screen), the apps that switch to them, and which one is active."},
+            {"inputSchema", schema({})}, {"outputSchema", profilesOut}, {"annotations", annotations("List screen sync profiles", true)}},
+        QJsonObject{{"name", "list_groups"}, {"title", "List light groups"},
+            {"description", "List the light groups the person made (such as \"Desk\"), with their member light ids and a summary of their state."},
+            {"inputSchema", schema({{"group", QJsonObject{{"type", "string"}, {"description", "Optional filter: group id or part of a name"}}}})},
+            {"outputSchema", groupsOut}, {"annotations", annotations("List light groups", true)}},
+        QJsonObject{{"name", "set_group"}, {"title", "Set a light group"},
+            {"description", "Switch, dim or colour every light in a group. Give only the fields to change. Each light takes what it "
+                            "can (a plug only switches); lights that are offline or following the screen are skipped."},
+            {"inputSchema", schema({{"group", kGroupArg},
+                {"on", QJsonObject{{"type", "boolean"}}},
+                {"brightness", QJsonObject{{"type", "integer"}, {"minimum", 0}, {"maximum", 100}, {"description", "Percent"}}},
+                {"color", QJsonObject{{"type", "string"}, {"description", "#RRGGBB or a CSS colour name such as \"orange\""}}},
+                {"color_temp_kelvin", QJsonObject{{"type", "integer"}, {"minimum", 1000}, {"maximum", 10000}, {"description", "White temperature; can't be combined with color"}}}},
+                {"group"})},
+            {"outputSchema", lightsOut}, {"annotations", annotations("Set a light group", false)}},
     };
 }
 
@@ -152,7 +191,8 @@ QJsonObject McpEndpoint::handleOne(const QJsonObject &msg, QByteArray *newSessio
             {"serverInfo", QJsonObject{{"name", "tuxrgb"}, {"title", "TuxRGB"}, {"version", TUXRGB_VERSION}}},
             {"instructions", "TuxRGB controls smart lights on this person's home network (Govee, Philips Hue, WLED, LIFX, WiZ, "
                              "Yeelight, Shelly, Home Assistant, OpenRGB and more) and can make them follow the screen. "
-                             "Call list_lights first to see light ids; then use set_light."},
+                             "Call list_lights first to see light ids; then use set_light. Groups of lights the person "
+                             "made (list_groups, set_group) and screen sync profiles (list_profiles) are there too."},
             {"_meta", QJsonObject{{"tuxrgb/instance", m_config->value("instanceId").toString()}}}}}};
     }
     if (method == "ping") return {{"jsonrpc", "2.0"}, {"id", id}, {"result", QJsonObject{}}};
@@ -217,9 +257,50 @@ QJsonObject McpEndpoint::callTool(const QString &name, const QJsonObject &args) 
         return toolResult(out, text);
     }
 
-    if (name == "sync_start") m_sync->start();
+    GroupManager *groups = m_devices->groups();
+    if (name == "list_groups") {
+        const QString filter = args.value("group").toString().trimmed();
+        QJsonArray arr;
+        for (LightGroup *g : filter.isEmpty() ? groups->groups() : groups->match(filter)) arr << lightjson::group(g);
+        return toolResult({{"groups", arr}});
+    }
+    if (name == "set_group") {
+        const QString needle = args.value("group").toString().trimmed();
+        LightGroup *g = groups->find(needle);
+        if (!g) return toolError(QStringLiteral("No group \"%1\". Call list_groups to see the groups.").arg(needle));
+        QJsonObject change = args;
+        change.remove("group");
+        if (change.isEmpty()) return toolError("Nothing to change: give on, brightness, color or color_temp_kelvin.");
+        if (const QString e = lightjson::validateChange(change); !e.isEmpty()) return toolError(e);
+        const QJsonObject out = lightjson::applyGroupChange(g, change);
+        QStringList problems;
+        for (const QJsonValue &p : out.value("skipped").toArray()) problems << p.toObject().value("error").toString();
+        if (out.value("lights").toArray().isEmpty())
+            return toolError(problems.isEmpty() ? QStringLiteral("%1 has no lights").arg(g->name()) : problems.join("; "));
+        QJsonObject result{{"lights", out.value("lights")}};
+        QString text = QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+        if (!problems.isEmpty()) {
+            result["skipped"] = QJsonArray::fromStringList(problems);   // as set_light reports them
+            text += "\nNot changed: " + problems.join("; ");
+        }
+        return toolResult(result, text);
+    }
+
+    SyncProfiles *profiles = m_sync->profiles();
+    if (name == "list_profiles") {
+        QJsonArray arr;
+        for (const QJsonValue &p : profiles->profiles()) arr << profiles->toJson(p.toObject().value("id").toString());
+        return toolResult({{"active", profiles->active()}, {"profiles", arr}});
+    }
+    QJsonObject rest = args;
+    const QString profile = rest.take("profile").toString().trimmed();
+    if (!profile.isEmpty() && profiles->find(profile).isEmpty())
+        return toolError(QStringLiteral("No profile \"%1\". Call list_profiles to see them.").arg(profile));
+    if (name == "sync_start") profiles->start(profile);
     else if (name == "sync_stop") m_sync->stop();
-    else if (name == "set_sync_settings")
-        if (const QString e = lightjson::applySyncSettings(m_sync, args); !e.isEmpty()) return toolError(e);
+    else if (name == "set_sync_settings") {
+        if (!profile.isEmpty()) profiles->activate(profile);
+        if (const QString e = lightjson::applySyncSettings(m_sync, rest); !e.isEmpty()) return toolError(e);
+    }
     return toolResult(lightjson::sync(m_sync, m_devices));
 }
