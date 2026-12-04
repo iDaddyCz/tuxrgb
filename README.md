@@ -81,9 +81,15 @@ documentation and stand-in servers; reports from people who own those lights are
 
 ## Install
 
-There are no published packages yet. The files to build them are in [packaging/](packaging/):
-an AUR `PKGBUILD` (release and `-git`), a Flatpak manifest, an AppImage script and the AppStream
-metadata; [packaging/README.md](packaging/README.md) says how to build each one.
+- **AppImage**: download `TuxRGB-x86_64.AppImage` from the
+  [latest release](https://github.com/iDaddyCz/tuxrgb/releases/latest), make it executable and
+  run it. It needs glibc 2.44 or newer (current Arch-based distributions).
+- **Arch Linux**: build the `PKGBUILD` in [packaging/aur](packaging/aur) (`tuxrgb` for the release,
+  `tuxrgb-git` for the latest commit) with `makepkg -si`. They are not on the AUR yet.
+- **Flatpak**: the manifest is in [packaging/flatpak](packaging/flatpak); there is no published
+  bundle yet.
+
+[packaging/README.md](packaging/README.md) says how to build each package.
 
 ## Build
 
