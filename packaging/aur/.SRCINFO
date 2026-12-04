@@ -21,6 +21,6 @@ pkgbase = tuxrgb
 	optdepends = xdg-desktop-portal: screen sync (with the portal backend of your desktop)
 	optdepends = bluez: Bluetooth LE lights
 	source = tuxrgb-0.1.0.tar.gz::https://github.com/iDaddyCz/tuxrgb/archive/refs/tags/v0.1.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = c601547e459955b95c8309ea92ab4bd6fd3967ff0a68db7d4837192651b4d34e
 
 pkgname = tuxrgb
