@@ -31,7 +31,7 @@ QJsonObject sync(SyncEngine *s, DeviceManager *mgr) {
     for (Device *d : mgr->devices())
         if (d->inSync() && d->canSync()) following << d->id();
     QJsonObject o{{"state", s->state()}, {"active", s->active()}, {"lights", following},
-                  {"capture_fps", s->captureFps()},
+                  {"capture_fps", s->captureFps()}, {"skipped_frames", qint64(s->skippedFrames())},
                   {"settings", QJsonObject{{"brightness", s->brightness()}, {"saturation", s->saturation()},
                                            {"smoothing", s->smoothing()}, {"depth", s->depth()}, {"gamma", s->gamma()}}}};
     if (!s->error().isEmpty()) o["error"] = s->error();

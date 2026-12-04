@@ -70,6 +70,10 @@ Govee, LIFX, WiZ and Yeelight lights send replies to fixed UDP ports (4002, 5670
 A firewall must allow those from the local network, plus the API's TCP port if other devices use
 the API. Settings → General shows the exact command for ufw or firewalld.
 
+While screen sync runs, lights being streamed to are not polled, and no Govee search goes out:
+Govee light bars in DreamView mode black out for a moment whenever they answer one. To see every
+Govee command and frame, start TuxRGB with `TUXRGB_TRACE_GOVEE=1`; the log goes to the journal.
+
 Settings are stored in `~/.config/tuxrgb/config.json`, which only you can read. Any tokens and
 keys you enter are kept there.
 

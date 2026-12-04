@@ -9,6 +9,7 @@
 #include <cmath>
 #include <fcntl.h>
 #include <pipewire/pipewire.h>
+#include <spa/buffer/meta.h>
 #include <spa/param/video/format-utils.h>
 #include <unistd.h>
 
@@ -50,17 +51,38 @@ struct PortalCapture::Pw {
         uint8_t buffer[512];
         spa_pod_builder b;
         spa_pod_builder_init(&b, buffer, sizeof(buffer));
-        const spa_pod *params[1];
+        const spa_pod *params[2];
         params[0] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b,
             SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
             SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_MemPtr) | (1 << SPA_DATA_MemFd))));
-        pw_stream_update_params(self->stream, params, 1);
+        // the header says when a buffer is corrupted (e.g. the compositor had nothing to draw)
+        params[1] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b,
+            SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
+            SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header),
+            SPA_PARAM_META_size, SPA_POD_Int(sizeof(spa_meta_header))));
+        pw_stream_update_params(self->stream, params, 2);
+    }
+
+    // A buffer the compositor sent without a picture (nothing changed, cursor-only update, or a
+    // corrupted frame) holds no image or a stale/blank one: sampling it turned the lights black
+    // for a moment. Such buffers are handed straight back and the previous frame stays.
+    static bool hasPicture(const pw_buffer *b) {
+        const spa_data &d = b->buffer->datas[0];
+        if (!d.data || !d.chunk || d.chunk->size == 0 || (d.chunk->flags & SPA_CHUNK_FLAG_CORRUPTED)) return false;
+        const auto *hdr = static_cast<const spa_meta_header *>(
+            spa_buffer_find_meta_data(b->buffer, SPA_META_Header, sizeof(spa_meta_header)));
+        return !(hdr && (hdr->flags & SPA_META_HEADER_FLAG_CORRUPTED));
     }
 
     static void onProcess(void *data) {
         auto *self = static_cast<Pw *>(data);
         pw_buffer *newest = nullptr;
         while (pw_buffer *b = pw_stream_dequeue_buffer(self->stream)) {
+            if (!hasPicture(b)) {
+                ++self->q->m_skipped;
+                pw_stream_queue_buffer(self->stream, b);
+                continue;
+            }
             if (newest) pw_stream_queue_buffer(self->stream, newest);
             newest = b;
         }
@@ -187,6 +209,7 @@ void PortalCapture::start(const QString &restoreToken, int maxFps) {
     if (m_step != Idle) return;
     m_fps = qBound(5, maxFps, 60);
     m_restoreToken = restoreToken;
+    m_skipped = 0;
     m_step = Creating;
     request("CreateSession", {}, {{"session_handle_token", QStringLiteral("tuxrgb%1").arg(QCoreApplication::applicationPid())}});
 }

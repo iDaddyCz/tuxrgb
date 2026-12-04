@@ -382,7 +382,7 @@ void SyncEngine::tick() {
         const qint64 minGap = 1000 / qMax(1, qMin(m_fps, d->maxStreamFps()));
         const qint64 since = now - m_lastSentAt.value(d);
         if (since < minGap - 3) continue;
-        if (colors != m_lastSent.value(d) || since > 500) {
+        if (colors != m_lastSent.value(d) || since >= d->streamRepeatMs()) {
             d->streamFrame(colors);
             m_lastSent[d] = colors;
             m_lastSentAt[d] = now;

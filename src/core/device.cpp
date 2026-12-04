@@ -45,7 +45,7 @@ void Device::enqueue(const QString &key, std::function<void()> fn, int gapMs, bo
 
 void Device::pump() {
     if (m_queue.isEmpty()) {
-        refresh();   // read back what the light actually did
+        if (!m_busy) refresh();   // read back what the light actually did
         return;
     }
     const Cmd c = m_queue.takeFirst();
@@ -206,6 +206,9 @@ void Device::restore(const Snapshot &s) {
 }
 
 void Device::poll() {
+    // A light being streamed to is left alone: a status query in the middle of a stream made
+    // Govee bars black out for a moment every time. The stream itself is the proof of life.
+    if (m_busy) { missedPolls = 0; return; }
     if (++missedPolls > 3) reportOnline(false);
     refresh();
 }

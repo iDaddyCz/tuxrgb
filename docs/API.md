@@ -47,7 +47,7 @@ the body is invalid.
 
 | Request | What it does |
 |---|---|
-| `GET /api/v1/sync` | `{"state": "off|starting|running|error", "active", "lights": [ids], "capture_fps", "settings": {...}}` |
+| `GET /api/v1/sync` | `{"state": "off|starting|running|error", "active", "lights": [ids], "capture_fps", "skipped_frames", "settings": {...}}` |
 | `POST /api/v1/sync/start`, `/stop`, `/toggle` | start, stop or toggle sync |
 | `PATCH /api/v1/sync` | settings `{"brightness" 1-100, "saturation" 0.5-2.5, "smoothing" 0-0.95, "depth" 0.02-0.5, "gamma" 0.5-2.5}`; `"active": true/false` starts or stops sync |
 

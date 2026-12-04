@@ -1,4 +1,6 @@
 #include "govee.h"
+#include <QDateTime>
+#include <QDebug>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -96,6 +98,22 @@ QString GoveeDriver::razerPacket(QByteArray body) {
 
 void GoveeDriver::send(const QHostAddress &to, const QString &cmd, const QJsonObject &data) {
     if (to.isNull()) return;
+    static const bool trace = qEnvironmentVariableIsSet("TUXRGB_TRACE_GOVEE");
+    if (trace) {
+        QString what = cmd;
+        if (cmd == "razer") {
+            const QByteArray pt = QByteArray::fromBase64(data.value("pt").toString().toLatin1());
+            if (pt.size() > 6 && uchar(pt[3]) == 0xB0) {
+                int peak = 0;
+                for (int i = 6; i + 2 < pt.size() - 1; i += 3) peak = qMax(peak, int(qMax(uchar(pt[i]), qMax(uchar(pt[i + 1]), uchar(pt[i + 2])))));
+                int sum = 0;
+                for (int i = 6; i < pt.size() - 1; ++i) sum += uchar(pt[i]);
+                what = QStringLiteral("frame n=%1 peak=%2 sum=%3 %4").arg(uchar(pt[5])).arg(peak).arg(sum)
+                           .arg(QString::fromLatin1(pt.mid(6, pt.size() - 7).toHex()));
+            } else what = QStringLiteral("razer-mode %1").arg(pt.size() > 4 ? int(pt[4]) : -1);
+        } else if (!data.isEmpty()) what += ' ' + QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact));
+        qInfo().noquote() << QDateTime::currentDateTime().toString("hh:mm:ss.zzz") << "govee ->" << to.toString() << what;
+    }
     m_tx.writeDatagram(QJsonDocument(QJsonObject{{"msg", QJsonObject{{"cmd", cmd}, {"data", data}}}}).toJson(QJsonDocument::Compact), to, kCmdPort);
 }
 
@@ -116,6 +134,10 @@ void GoveeDriver::addByAddress(const QString &address) {
 }
 
 void GoveeDriver::scan() {
+    // The search reaches every Govee light, and a light in DreamView mode blacks out for a
+    // moment when it answers one. Nothing is searched for while a Govee light is streaming.
+    for (Device *d : m_mgr->devices())
+        if (d->driver() == this && d->busy()) return;
     const QByteArray msg = QJsonDocument(QJsonObject{{"msg", QJsonObject{{"cmd", "scan"}, {"data", QJsonObject{{"account_topic", "reserve"}}}}}}).toJson(QJsonDocument::Compact);
     bool sent = false;
     for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
@@ -141,6 +163,9 @@ void GoveeDriver::readPending() {
         const QJsonObject msg = QJsonDocument::fromJson(buf).object().value("msg").toObject();
         const QString cmd = msg.value("cmd").toString();
         const QJsonObject data = msg.value("data").toObject();
+        if (qEnvironmentVariableIsSet("TUXRGB_TRACE_GOVEE"))
+            qInfo().noquote() << QDateTime::currentDateTime().toString("hh:mm:ss.zzz") << "govee <-" << from.toString() << cmd
+                              << QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact));
         if (cmd == "scan") {
             const QString id = data.value("device").toString();
             if (id.isEmpty()) continue;

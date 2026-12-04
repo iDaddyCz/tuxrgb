@@ -13,6 +13,8 @@ public:
     void applyModel(const QString &sku, const QJsonObject &models);
     void refresh() override;
     int maxStreamFps() const override { return 30; }
+    // DreamView mode expects a steady stream: with frames only every 0.5 s the bars dipped dark
+    int streamRepeatMs() const override { return 0; }
     void streamBegin(int brightness) override;
     void streamFrame(const QList<QColor> &colors) override;
     void streamKeepAlive() override;

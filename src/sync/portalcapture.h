@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <QDBusObjectPath>
 #include <QImage>
 #include <QMutex>
@@ -19,6 +20,8 @@ public:
     bool running() const { return m_step != Idle; }
     QImage latest(quint64 *serial = nullptr);
     QSize sourceSize();
+    // buffers the compositor sent without a usable picture, ignored since the stream began
+    quint64 skippedFrames() const { return m_skipped; }
 
     // called from the PipeWire thread
     void pushFrame(const QImage &img, const QSize &source);
@@ -39,6 +42,7 @@ private:
 
     struct Pw;
     Pw *m_pw = nullptr;
+    std::atomic<quint64> m_skipped{0};
     Step m_step = Idle;
     QString m_requestPath, m_restoreToken;
     QDBusObjectPath m_session;

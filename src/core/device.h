@@ -113,6 +113,9 @@ public:
 
     // --- for the sync engine ---
     virtual int maxStreamFps() const { return 20; }
+    // how often an unchanged frame is sent again; 0 = every frame slot, for lights that
+    // fade out between frames when the stream pauses
+    virtual int streamRepeatMs() const { return 500; }
     virtual void streamBegin(int brightness);          // take the light over
     virtual void streamFrame(const QList<QColor> &colors);   // one colour per segment
     virtual void streamKeepAlive() {}

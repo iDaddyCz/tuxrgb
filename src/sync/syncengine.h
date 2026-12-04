@@ -42,6 +42,7 @@ public:
     int captureFps() const { return m_captureFps; }
     int lightCount() const { return m_syncing.size(); }
     QSize sourceSize() const { return m_source; }
+    quint64 skippedFrames() const { return m_capture.skippedFrames(); }
     int brightness() const { return m_brightness; }
     qreal saturation() const { return m_saturation; }
     qreal smoothing() const { return m_smoothing; }
