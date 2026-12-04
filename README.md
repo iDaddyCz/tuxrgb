@@ -86,8 +86,8 @@ documentation and stand-in servers; reports from people who own those lights are
   run it. It needs glibc 2.44 or newer (current Arch-based distributions).
 - **Arch Linux**: build the `PKGBUILD` in [packaging/aur](packaging/aur) (`tuxrgb` for the release,
   `tuxrgb-git` for the latest commit) with `makepkg -si`. They are not on the AUR yet.
-- **Flatpak**: the manifest is in [packaging/flatpak](packaging/flatpak); there is no published
-  bundle yet.
+- **Flatpak**: download `TuxRGB-x86_64.flatpak` from the same release and run
+  `flatpak install --user TuxRGB-x86_64.flatpak` (the KDE runtime comes from Flathub).
 
 [packaging/README.md](packaging/README.md) says how to build each package.
 
