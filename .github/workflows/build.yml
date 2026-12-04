@@ -59,6 +59,14 @@ jobs:
       - name: Build
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          # Install the SDK first without static deltas: when one of Flathub's delta files is
+          # broken (HTTP 503), flatpak-builder's own install fails and has no option to skip them.
+          ver=$(sed -n "s/^runtime-version: *'\?\([^']*\)'\?/\1/p" packaging/flatpak/cz.idaddy.TuxRGB.yml)
+          for i in 1 2 3; do
+            flatpak install --user -y --noninteractive --no-static-deltas flathub \
+              org.kde.Sdk//$ver org.kde.Platform//$ver && break
+            sleep 30
+          done
           flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
             --force-clean --repo=flatpak-repo flatpak-build packaging/flatpak/cz.idaddy.TuxRGB.yml
 
