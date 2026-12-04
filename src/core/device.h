@@ -15,6 +15,9 @@ struct Bar {
     QString edge = "all";
     bool reversed = false;   // first LED at the bottom (vertical) or right (horizontal) end
     int count = 1;
+    qreal start = 0.0, end = 1.0;   // the stretch of the edge it covers; 0 = top or left end
+    qreal depth = 0.0;              // how far into the screen it samples; 0 = the sync setting
+    bool operator==(const Bar &) const = default;
 };
 
 // A light's state, taken before sync or a test pattern so it can be put back afterwards.
@@ -110,6 +113,10 @@ public:
     Q_INVOKABLE void setBarCount(int index, int count);
     Q_INVOKABLE void addBar();
     Q_INVOKABLE void removeBar(int index);
+    // zone editor: where along an edge a part sits; written once when a drag ends
+    Q_INVOKABLE void setBarZone(int index, const QString &edge, qreal start, qreal end, bool reversed);
+    Q_INVOKABLE void setBarDepth(int index, qreal depth);
+    void setBars(const QList<Bar> &bars);            // layout presets; counts change only where editable
 
     // --- for the sync engine ---
     virtual int maxStreamFps() const { return 20; }

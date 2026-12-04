@@ -29,7 +29,8 @@ int Device::segmentCount() const {
 QVariantList Device::barsVariant() const {
     QVariantList l;
     for (const Bar &b : m_bars)
-        l << QVariantMap{{"edge", b.edge}, {"reversed", b.reversed}, {"count", b.count}};
+        l << QVariantMap{{"edge", b.edge}, {"reversed", b.reversed}, {"count", b.count},
+                         {"start", b.start}, {"end", b.end}, {"depth", b.depth}};
     return l;
 }
 
@@ -167,6 +168,41 @@ void Device::removeBar(int index) {
     emit configChanged();
 }
 
+void Device::setBarZone(int index, const QString &edge, qreal start, qreal end, bool reversed) {
+    static const QStringList edges{"left", "right", "top", "bottom", "all"};
+    if (index < 0 || index >= m_bars.size() || !edges.contains(edge)) return;
+    start = qBound(0.0, start, 0.98);
+    end = qBound(start + 0.02, end, 1.0);
+    QList<Bar> bars = m_bars;
+    Bar &b = bars[index];
+    b.edge = edge;
+    b.start = start;
+    b.end = end;
+    b.reversed = reversed;
+    setBars(bars);
+}
+
+void Device::setBarDepth(int index, qreal depth) {
+    if (index < 0 || index >= m_bars.size()) return;
+    QList<Bar> bars = m_bars;
+    bars[index].depth = depth < 0.02 ? 0.0 : qMin(depth, 0.5);
+    setBars(bars);
+}
+
+void Device::setBars(const QList<Bar> &bars) {
+    if (bars.isEmpty() || bars == m_bars) return;
+    // lights with a fixed segment layout keep their parts; only placement can change
+    if (!(m_caps & EditBars)) {
+        if (bars.size() != m_bars.size()) return;
+        for (int i = 0; i < bars.size(); ++i)
+            if (bars[i].count != m_bars[i].count) return;
+    }
+    m_bars = bars;
+    m_hasLayout = true;
+    emit layoutChanged();
+    emit configChanged();
+}
+
 void Device::setBusy(bool v) {
     if (v == m_busy) return;
     m_busy = v;
@@ -279,8 +315,13 @@ void Device::setDefaultBars(const QList<Bar> &bars) {
 
 QJsonObject Device::toJson() const {
     QJsonArray bars;
-    for (const Bar &b : m_bars)
-        bars << QJsonObject{{"edge", b.edge}, {"reversed", b.reversed}, {"count", b.count}};
+    for (const Bar &b : m_bars) {
+        QJsonObject o{{"edge", b.edge}, {"reversed", b.reversed}, {"count", b.count}};
+        // only parts moved in the zone editor carry a zone, so older versions read the rest as before
+        if (b.start > 0.0 || b.end < 1.0) { o["start"] = b.start; o["end"] = b.end; }
+        if (b.depth > 0.0) o["depth"] = b.depth;
+        bars << o;
+    }
     QJsonObject o{{"name", m_userName}, {"externalName", m_externalName}, {"externalSource", m_externalSource}, {"model", m_model}, {"modelCode", m_modelCode}, {"address", m_address},
                   {"inSync", m_inSync}, {"bars", bars}, {"caps", m_caps}, {"kind", m_kind}};
     saveExtra(o);
@@ -300,7 +341,11 @@ void Device::fromJson(const QJsonObject &o) {
     m_bars.clear();
     for (const QJsonValue &v : o.value("bars").toArray()) {
         const QJsonObject b = v.toObject();
-        m_bars << Bar{b.value("edge").toString("all"), b.value("reversed").toBool(), qMax(1, b.value("count").toInt(1))};
+        Bar bar{b.value("edge").toString("all"), b.value("reversed").toBool(), qMax(1, b.value("count").toInt(1))};
+        bar.start = qBound(0.0, b.value("start").toDouble(0.0), 0.98);
+        bar.end = qBound(bar.start + 0.02, b.value("end").toDouble(1.0), 1.0);
+        bar.depth = qBound(0.0, b.value("depth").toDouble(0.0), 0.5);
+        m_bars << bar;
     }
     m_hasLayout = !m_bars.isEmpty();
     loadExtra(o);

@@ -14,12 +14,6 @@ Flickable {
     Binding { target: app.sync; property: "previewEnabled"; value: page.active }
     Component.onDestruction: app.sync.previewEnabled = false
 
-    function slots(edge) {
-        let n = 0
-        for (const s of sync.strips) if (s.edge === edge) n = Math.max(n, s.slot + 1)
-        return n
-    }
-
     ColumnLayout {
         id: col
         x: 28; y: 24
@@ -33,7 +27,9 @@ Flickable {
                 Label { text: qsTr("Screen sync"); font.pixelSize: 20 }
                 Label {
                     opacity: 0.7
-                    text: page.sync.state === "running"
+                    text: page.sync.state === "running" && page.sync.source === "music"
+                          ? qsTr("Running  ·  following the music  ·  %1 lights").arg(page.sync.lightCount)
+                          : page.sync.state === "running"
                           ? qsTr("Running  ·  %1 × %2 at %3 fps  ·  %4 lights").arg(page.sync.sourceSize.width).arg(page.sync.sourceSize.height).arg(page.sync.captureFps).arg(page.sync.lightCount)
                           : page.sync.state === "starting" ? qsTr("Waiting for the screen share…")
                           : qsTr("Off  ·  the lights follow the edges of your screen while this runs")
@@ -56,82 +52,9 @@ Flickable {
             text: page.sync.error
         }
 
-        Item {
-            id: stage
-            readonly property int pitch: 16
-            readonly property real padL: page.slots("left") * pitch + 6
-            readonly property real padR: page.slots("right") * pitch + 6
-            readonly property real padT: page.slots("top") * pitch + 6
-            readonly property real padB: page.slots("bottom") * pitch + 6
-            readonly property real aspect: page.sync.sourceSize.width > 0
-                                           ? page.sync.sourceSize.width / page.sync.sourceSize.height
-                                           : Screen.width / Screen.height
-            readonly property real screenW: Math.min(width - padL - padR, 250 * aspect)
-            readonly property real screenH: screenW / aspect
-            Layout.fillWidth: true
-            Layout.preferredHeight: screenH + padT + padB
+        MusicControls { Layout.fillWidth: true; sync: page.sync }
 
-            Rectangle {
-                id: screen
-                x: stage.padL + (stage.width - stage.padL - stage.padR - width) / 2
-                y: stage.padT
-                width: stage.screenW; height: stage.screenH
-                color: Qt.tint(page.palette.window, Qt.rgba(0, 0, 0, 0.25))
-                border.color: page.palette.mid
-                radius: 4
-                clip: true
-
-                ScreenPreview { anchors.fill: parent; anchors.margins: 1; engine: app.sync }
-                Label {
-                    anchors.centerIn: parent
-                    visible: page.sync.state !== "running"
-                    opacity: 0.7
-                    text: qsTr("Start sync to see the live picture")
-                }
-                Repeater {
-                    model: page.sync.usedEdges
-                    Rectangle {
-                        required property string modelData
-                        readonly property bool vertical: modelData === "left" || modelData === "right"
-                        width: vertical ? screen.width * page.sync.depth : screen.width
-                        height: vertical ? screen.height : screen.height * page.sync.depth
-                        x: modelData === "right" ? screen.width - width : 0
-                        y: modelData === "bottom" ? screen.height - height : 0
-                        color: Qt.rgba(page.palette.highlight.r, page.palette.highlight.g, page.palette.highlight.b, 0.18)
-                        border.color: page.palette.highlight
-                    }
-                }
-            }
-
-            Repeater {
-                model: page.sync.strips
-                Grid {
-                    id: strip
-                    required property var modelData
-                    readonly property bool vertical: modelData.edge === "left" || modelData.edge === "right"
-                    readonly property int n: modelData.colors.length
-                    spacing: 2
-                    columns: vertical ? 1 : n
-                    x: modelData.edge === "left" ? screen.x - (modelData.slot + 1) * stage.pitch
-                       : modelData.edge === "right" ? screen.x + screen.width + 4 + modelData.slot * stage.pitch
-                       : modelData.whole ? screen.x + (screen.width - width) / 2 : screen.x
-                    y: modelData.edge === "top" ? screen.y - (modelData.slot + 1) * stage.pitch
-                       : modelData.edge === "bottom" ? screen.y + screen.height + 4 + modelData.slot * stage.pitch : screen.y
-                    width: vertical ? 12 : modelData.whole ? Math.min(screen.width, n * 26) : screen.width
-                    height: vertical ? screen.height : 12
-                    Repeater {
-                        model: strip.modelData.colors
-                        Rectangle {
-                            required property string modelData
-                            width: strip.vertical ? 12 : (strip.width - (strip.n - 1) * 2) / strip.n
-                            height: strip.vertical ? (strip.height - (strip.n - 1) * 2) / strip.n : 12
-                            radius: strip.modelData.whole ? 6 : 2
-                            color: modelData !== "" ? modelData : Qt.rgba(page.palette.text.r, page.palette.text.g, page.palette.text.b, 0.22)
-                        }
-                    }
-                }
-            }
-        }
+        ZoneEditor { Layout.fillWidth: true; sync: page.sync }
 
         Label {
             visible: page.sync.strips.length === 0
@@ -156,6 +79,7 @@ Flickable {
                 onMoved: v => page.sync.brightness = Math.round(v)
             }
             LabeledSlider {
+                visible: page.sync.source !== "music"
                 Layout.fillWidth: true
                 label: qsTr("Saturation"); from: 0.5; to: 2.5; stepSize: 0.05
                 value: page.sync.saturation
@@ -170,6 +94,7 @@ Flickable {
                 onMoved: v => page.sync.smoothing = v
             }
             LabeledSlider {
+                visible: page.sync.source !== "music"
                 Layout.fillWidth: true
                 label: qsTr("Edge depth"); from: 0.02; to: 0.5; stepSize: 0.01
                 value: page.sync.depth
@@ -179,6 +104,7 @@ Flickable {
         }
 
         RowLayout {
+            visible: page.sync.source !== "music"
             Layout.fillWidth: true
             spacing: 12
             Button {
