@@ -30,7 +30,54 @@ void WledDevice::refresh() {
     net::get(m_wled->http(), net::hostUrl(address()).resolved(QUrl("/json/state")), [self](bool ok, int, const QJsonDocument &doc, const QByteArray &) {
         if (!self) return;
         if (ok) self->applyState(doc.object());
+        // lights added by hand are not probed again after a restart, so their effects come here
+        if (ok && self->m_effects.isEmpty() && !self->m_presetsAt.isValid())
+            net::get(self->m_wled->http(), net::hostUrl(self->address()).resolved(QUrl("/json/effects")),
+                     [self](bool ok, int, const QJsonDocument &doc, const QByteArray &) { if (self && ok) self->loadScenes(doc.array()); });
     });
+}
+
+void WledDevice::loadScenes(const QJsonArray &effects) {
+    QVariantList fx;
+    for (int i = 0; i < effects.size(); ++i) {
+        const QString n = effects[i].toString();
+        if (n.isEmpty() || n == "RSVD" || n == "-") continue;   // reserved slots
+        fx << QVariantMap{{"id", "fx:" + QString::number(i)}, {"name", n}, {"category", "Effects"}};
+    }
+    std::sort(fx.begin(), fx.end(), [](const QVariant &a, const QVariant &b) {
+        return QString::localeAwareCompare(a.toMap().value("name").toString(), b.toMap().value("name").toString()) < 0;
+    });
+    m_effects = fx;
+    publishScenes();
+    // presets only change when someone saves one in WLED, so they are read every few minutes at most
+    if (m_presetsAt.isValid() && m_presetsAt.elapsed() < 300000) return;
+    m_presetsAt.start();
+    QPointer<WledDevice> self(this);
+    net::get(m_wled->http(), net::hostUrl(address()).resolved(QUrl("/presets.json")), [self](bool ok, int, const QJsonDocument &doc, const QByteArray &) {
+        if (!self || !ok) return;
+        const QJsonObject all = doc.object();
+        QList<int> ids;
+        for (auto it = all.begin(); it != all.end(); ++it)
+            if (it.key().toInt() > 0 && !it.value().toObject().isEmpty()) ids << it.key().toInt();   // "0" is a placeholder
+        std::sort(ids.begin(), ids.end());
+        QVariantList ps;
+        for (int id : ids) {
+            const QString n = all.value(QString::number(id)).toObject().value("n").toString();
+            ps << QVariantMap{{"id", "ps:" + QString::number(id)}, {"name", n.isEmpty() ? tr("Preset %1").arg(id) : n}, {"category", "Presets"}};
+        }
+        self->m_presets = ps;
+        self->publishScenes();
+    });
+}
+
+void WledDevice::publishScenes() { setScenes(m_presets + m_effects); }
+
+void WledDevice::applyScene(const QString &id) {
+    if (findScene(id) != id) return;
+    const int n = id.mid(3).toInt();
+    noteSceneStarted();
+    if (id.startsWith("ps:")) enqueue("scene", [this, n] { post({{"ps", n}}); });
+    else enqueue("scene", [this, n] { post({{"on", true}, {"seg", QJsonArray{QJsonObject{{"id", 0}, {"fx", n}}}}}); });
 }
 
 void WledDevice::applyState(const QJsonObject &st) {
@@ -90,7 +137,10 @@ void WledDriver::probe(const QString &address, bool manual) {
         d->setAddress(address);
         d->setLedCount(info.value("leds").toObject().value("count").toInt());
         d = qobject_cast<WledDevice *>(self->adopt(d));
-        if (d) d->applyState(doc.object().value("state").toObject());
+        if (d) {
+            d->applyState(doc.object().value("state").toObject());
+            d->loadScenes(doc.object().value("effects").toArray());   // /json carries the effect names too
+        }
         if (manual) self->setStatus(tr("Added %1.").arg(info.value("name").toString(address)));
     });
 }

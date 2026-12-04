@@ -1,5 +1,6 @@
 #include <QPointer>
 #include "hue.h"
+#include "huescenes.h"
 #include "core/config.h"
 #include "core/mdns.h"
 #include "core/net.h"
@@ -73,6 +74,7 @@ void HueDevice::apply(const QJsonObject &l) {
 }
 
 HueDriver::HueDriver(DeviceManager *mgr) : Driver(mgr) {
+    new HueScenes(this);
     connect(Mdns::instance(), &Mdns::found, this, [this](const QString &type, const QString &, const QString &address, int, const QStringList &txt) {
         if (type != "_hue._tcp") return;
         QString id;

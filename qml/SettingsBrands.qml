@@ -12,6 +12,8 @@ Flickable {
     readonly property QtObject ha: app.devices.driver("homeassistant")
     readonly property QtObject orgb: app.devices.driver("openrgb")
     readonly property QtObject mcp: app.devices.driver("mcp")
+    readonly property QtObject goveeCloud: app.devices.driver("goveecloud")
+    readonly property QtObject lifxCloud: app.devices.driver("lifxcloud")
 
     ColumnLayout {
         id: col
@@ -158,6 +160,64 @@ Flickable {
                     mcpName.text = ""; mcpUrl.text = ""; mcpToken.text = ""
                 }
             }
+        }
+
+        SectionTitle { text: qsTr("Govee cloud (optional)") }
+        Hint {
+            text: qsTr("Adds Govee's scenes, your DIY scenes and snapshots to your Govee lights, and shows lights that only work through the internet. Lights on your network are still controlled directly. Get an API key in the Govee Home app: Profile → Settings → Apply for API Key. The key stays in TuxRGB's settings file, readable only by you.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            TextField {
+                id: goveeKey
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                placeholderText: page.goveeCloud && page.goveeCloud.hasKey ? qsTr("Key saved (leave empty to keep it)") : qsTr("Govee API key")
+            }
+            Button {
+                text: qsTr("Connect")
+                enabled: goveeKey.text.trim() !== "" || (page.goveeCloud && page.goveeCloud.hasKey)
+                onClicked: { page.goveeCloud.connectKey(goveeKey.text); goveeKey.text = "" }
+            }
+            Button {
+                text: qsTr("Disconnect")
+                visible: page.goveeCloud && page.goveeCloud.hasKey
+                onClicked: page.goveeCloud.disconnectAll()
+            }
+        }
+        Hint {
+            visible: page.goveeCloud && page.goveeCloud.status !== ""
+            text: page.goveeCloud ? page.goveeCloud.status : ""
+        }
+
+        SectionTitle { text: qsTr("LIFX cloud (optional)") }
+        Hint {
+            text: qsTr("Adds the scenes saved in your LIFX account, and shows LIFX lights that aren't on this network. Lights on your network are still controlled directly. Create a personal access token at cloud.lifx.com (Settings) and paste it here. It stays in TuxRGB's settings file, readable only by you.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            TextField {
+                id: lifxToken
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                placeholderText: page.lifxCloud && page.lifxCloud.hasKey ? qsTr("Token saved (leave empty to keep it)") : qsTr("Personal access token")
+            }
+            Button {
+                text: qsTr("Connect")
+                enabled: lifxToken.text.trim() !== "" || (page.lifxCloud && page.lifxCloud.hasKey)
+                onClicked: { page.lifxCloud.connectKey(lifxToken.text); lifxToken.text = "" }
+            }
+            Button {
+                text: qsTr("Disconnect")
+                visible: page.lifxCloud && page.lifxCloud.hasKey
+                onClicked: page.lifxCloud.disconnectAll()
+            }
+        }
+        Hint {
+            visible: page.lifxCloud && page.lifxCloud.status !== ""
+            text: page.lifxCloud ? page.lifxCloud.status : ""
         }
     }
 }

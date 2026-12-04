@@ -124,6 +124,39 @@ void Device::setColorTemp(int kelvin) {
     enqueue("color", [this, kelvin] { sendColorTemp(kelvin); });
 }
 
+void Device::setScenes(const QVariantList &scenes, std::function<void(const QString &)> apply) {
+    m_sceneApply = std::move(apply);
+    if (scenes == m_scenes) return;
+    const bool had = !m_scenes.isEmpty();
+    m_scenes = scenes;
+    emit scenesChanged();
+    if (had != !m_scenes.isEmpty()) emit changed();   // the capability list changed
+}
+
+QString Device::findScene(const QString &idOrName) const {
+    const QString want = idOrName.trimmed();
+    if (want.isEmpty()) return {};
+    const QVariantList list = scenes();
+    for (const QVariant &v : list)
+        if (v.toMap().value("id").toString() == want) return want;
+    // people and agents name scenes; ids are opaque
+    for (const QVariant &v : list)
+        if (v.toMap().value("name").toString().compare(want, Qt::CaseInsensitive) == 0) return v.toMap().value("id").toString();
+    return {};
+}
+
+void Device::noteSceneStarted() {
+    m_on = true;
+    hold();
+    emit changed();
+}
+
+void Device::applyScene(const QString &id) {
+    if (!m_sceneApply || findScene(id) != id) return;
+    noteSceneStarted();
+    enqueue("scene", [fn = m_sceneApply, id] { fn(id); });
+}
+
 void Device::setInSync(bool v) {
     if (v == m_inSync) return;
     m_inSync = v;

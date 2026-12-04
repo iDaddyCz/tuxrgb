@@ -18,13 +18,19 @@ public:
     bool canVerifyRestore() const override { return false; }
     void restore(const Snapshot &s) override;
     void applyState(const QJsonObject &state);
+    // scenes: the controller's presets and its built-in effects ("ps:<n>", "fx:<n>")
+    void loadScenes(const QJsonArray &effects);
+    void applyScene(const QString &id) override;
 protected:
     void sendPower(bool on) override { post({{"on", on}}); }
     void sendBrightness(int v) override { post({{"bri", qBound(1, v * 255 / 100, 255)}}); }
     void sendColor(const QColor &c) override;
 private:
     void post(const QJsonObject &state);
+    void publishScenes();
     WledDriver *m_wled;
+    QVariantList m_effects, m_presets;
+    QElapsedTimer m_presetsAt;
 };
 
 class WledDriver : public Driver {

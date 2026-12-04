@@ -10,7 +10,8 @@ class SyncEngine;
 namespace lightjson {
 QJsonObject light(Device *d);
 QJsonObject sync(SyncEngine *s, DeviceManager *mgr);
-// Applies {on, brightness, color, color_temp_kelvin}. Returns an error message, or empty on success.
+QJsonObject scenes(Device *d);   // {id, name, scenes: [{id, name, category}]}
+// Applies {on, brightness, color, color_temp_kelvin, scene, segments}. Returns an error message, or empty on success.
 QString applyChange(Device *d, const QJsonObject &change);
 QString validateChange(const QJsonObject &change);
 QString applySyncSettings(SyncEngine *s, const QJsonObject &settings);

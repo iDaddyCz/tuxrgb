@@ -117,6 +117,58 @@ Flickable {
                 valueText: page.light.colorTemp > 0 ? Math.round(value) + " K" : qsTr("off")
                 onMoved: v => page.light.colorTemp = Math.round(v)
             }
+
+            // scenes and effects stored in the light, its bridge or its cloud account
+            RowLayout {
+                id: sceneRow
+                visible: page.light.canScenes
+                Layout.fillWidth: true
+                spacing: 12
+                property string started: ""
+                readonly property var categories: {
+                    const c = []
+                    for (const s of page.light.sceneList) if (!c.includes(s.category)) c.push(s.category)
+                    return c
+                }
+                readonly property var shown: page.light.sceneList.filter(s =>
+                    (categories.length < 2 || s.category === sceneCategory.currentText)
+                    && (sceneFind.text === "" || s.name.toLowerCase().includes(sceneFind.text.toLowerCase())))
+                Connections {
+                    target: page
+                    function onLightChanged() { sceneRow.started = ""; sceneFind.text = "" }
+                }
+                Label { text: qsTr("Scene"); Layout.preferredWidth: 96 }
+                ComboBox {
+                    id: sceneCategory
+                    visible: sceneRow.categories.length > 1
+                    Layout.preferredWidth: 170
+                    model: sceneRow.categories
+                }
+                TextField {
+                    id: sceneFind
+                    visible: page.light.sceneList.length > 12
+                    Layout.preferredWidth: 160
+                    placeholderText: qsTr("Find a scene")
+                }
+                ComboBox {
+                    Layout.preferredWidth: 260
+                    model: sceneRow.shown
+                    textRole: "name"
+                    displayText: sceneRow.started !== "" ? sceneRow.started
+                                 : count > 0 ? qsTr("Choose a scene…") : qsTr("No scene matches")
+                    enabled: count > 0
+                    onActivated: i => {
+                        sceneRow.started = sceneRow.shown[i].name
+                        page.light.applyScene(sceneRow.shown[i].id)
+                    }
+                }
+                Item { Layout.fillWidth: true }
+            }
+            Hint {
+                visible: page.light.canScenes && (page.light.brand === "hue" || page.light.brand.startsWith("lifx"))
+                text: page.light.brand === "hue" ? qsTr("A Hue scene sets every light in its room or zone.")
+                                                 : qsTr("A LIFX scene sets every light it includes.")
+            }
         }
 
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: page.palette.mid; opacity: 0.4; Layout.topMargin: 6 }
