@@ -86,11 +86,13 @@
        screenshots without personal light names or addresses exist (Flathub requires them). -->
 
   <releases>
-    <release version="0.1.0" date="2026-11-28">
+    <release version="0.1.0" date="2026-12-04">
       <description>
-        <p>First release: Govee, Hue, WLED, LIFX, WiZ, Yeelight, Shelly, Home Assistant,
-        OpenRGB and MCP lights, screen sync through the ScreenCast portal, tray, D-Bus
-        service, command line, HTTP API with events, webhooks and MCP.</p>
+        <p>First release: Govee (network, Bluetooth and cloud), Hue, WLED, LIFX, WiZ, Yeelight,
+        Shelly, Home Assistant, OpenRGB and MCP lights. Screen sync through the ScreenCast
+        portal with a zone editor and profiles, music sync, scenes, light groups, Hue
+        Entertainment streaming, tray, D-Bus service, command line, HTTP API with events,
+        webhooks and MCP.</p>
       </description>
     </release>
   </releases>
