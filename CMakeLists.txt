@@ -35,6 +35,7 @@ qt_add_executable(tuxrgb
     src/api/mcpstdio.cpp src/api/mcpstdio.h
     src/sync/portalcapture.cpp src/sync/portalcapture.h
     src/sync/syncengine.cpp src/sync/syncengine.h
+    src/sync/syncprofiles.cpp src/sync/syncprofiles.h
     src/app/app.cpp src/app/app.h
     src/app/cli.cpp src/app/cli.h
     src/app/screenpreview.h

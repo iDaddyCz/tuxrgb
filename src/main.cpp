@@ -39,11 +39,14 @@ int main(int argc, char **argv) {
     const QString page = pageAt > 0 ? args.value(pageAt + 1) : QString();
     // development aid: a second copy without D-Bus or tray (use its own XDG_CONFIG_HOME and API port)
     const bool standalone = !grabFile.isEmpty() || args.contains("--standalone");
+    const int profileAt = args.indexOf("--profile");    // screen sync profile to use (with --sync: to start with)
+    const QString profile = profileAt > 0 ? args.value(profileAt + 1) : QString();
 
     auto bus = QDBusConnection::sessionBus();
     if (!standalone && !bus.registerService(kDBusService)) {
         QDBusInterface running(kDBusService, kDBusPath, kDBusService, bus);
-        if (args.contains("--sync")) running.call("SyncStart");
+        if (args.contains("--sync")) running.call("SyncStartProfile", profile);
+        else if (!profile.isEmpty()) running.call("SetSyncProfile", profile);
         if (!background) running.call("ShowWindow");
         return 0;
     }
@@ -62,6 +65,7 @@ int main(int argc, char **argv) {
     if (!standalone) tuxrgb.setupTray();
     if (!page.isEmpty()) window->setProperty("startPage", page);
     if (!background) window->show();
+    if (!profile.isEmpty()) tuxrgb.sync()->profiles()->activate(profile);
     if (args.contains("--sync")) QTimer::singleShot(1500, tuxrgb.sync(), &SyncEngine::start);
 
     if (!grabFile.isEmpty())

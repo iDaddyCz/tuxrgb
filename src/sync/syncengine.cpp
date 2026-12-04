@@ -70,6 +70,7 @@ SyncEngine::SyncEngine(Config *config, DeviceManager *devices, QObject *parent)
         emit stateChanged();
     });
     rebuildStrips();
+    m_profiles = new SyncProfiles(config, devices, this);
 }
 
 void SyncEngine::setState(const QString &s, const QString &error) {
@@ -102,13 +103,74 @@ void SyncEngine::setPreviewEnabled(bool v) {
     emit settingsChanged();
 }
 
+void SyncEngine::applySettings(const QJsonObject &s) {
+    if (s.contains("brightness")) {
+        const int b = qBound(1, s.value("brightness").toInt(), 100);
+        if (b != m_brightness)
+            for (Device *d : m_syncing) d->streamBegin(b);
+        m_brightness = b;
+    }
+    if (s.contains("saturation")) m_saturation = qBound(0.5, s.value("saturation").toDouble(), 2.5);
+    if (s.contains("smoothing")) m_smoothing = qBound(0.0, s.value("smoothing").toDouble(), 0.95);
+    if (s.contains("depth")) m_depth = qBound(0.02, s.value("depth").toDouble(), 0.5);
+    if (s.contains("gamma")) m_gamma = qBound(0.5, s.value("gamma").toDouble(), 2.5);
+    if (s.contains("fps")) {
+        // a running capture keeps the frame-rate cap it was opened with until the next start;
+        // restarting it here would flash every light back to its own state
+        m_fps = qBound(5, s.value("fps").toInt(), 60);
+        if (m_timer.isActive()) m_timer.setInterval(1000 / m_fps);
+    }
+    saveSettings();
+}
+
+bool SyncEngine::takesPart(Device *d) const {
+    return d->inSync() && d->canSync() && (m_only.isEmpty() || m_only.contains(d->id()));
+}
+
+// Lights that leave are put back; lights that join are taken over without stopping the others.
+void SyncEngine::setLightFilter(const QStringList &ids) {
+    if (ids == m_only) return;
+    m_only = ids;
+    if (active()) {
+        QList<Device *> wanted;
+        for (Device *d : m_devices->devices())
+            if (takesPart(d) && d->segmentCount() > 0) wanted << d;
+        if (wanted.isEmpty()) {
+            stop();
+            setState("error", tr("No lights in this profile are set to follow the screen"));
+            return;
+        }
+        for (Device *d : QList<Device *>(m_syncing))
+            if (!wanted.contains(d)) {
+                m_syncing.removeAll(d);
+                if (!m_identify.contains(d)) release(d);
+            }
+        for (Device *d : wanted) {
+            if (m_syncing.contains(d)) continue;
+            m_syncing << d;
+            if (m_state != "running") continue;   // beginSync takes it over
+            const qint64 age = d->statusAge();
+            if (age >= 0 && age <= 1500) { takeOver(d, m_brightness); continue; }
+            d->refresh();   // the state to put back later must be fresh
+            QPointer<Device> p(d);
+            QTimer::singleShot(400, this, [this, p] {
+                if (p && m_state == "running" && m_syncing.contains(p) && !m_taken.contains(p)) takeOver(p, m_brightness);
+            });
+        }
+        emit stateChanged();
+    }
+    rebuildStrips();
+    emit previewChanged();
+}
+
 void SyncEngine::start() {
     if (active()) return;
     m_syncing.clear();
     for (Device *d : m_devices->devices())
-        if (d->inSync() && d->canSync() && d->segmentCount() > 0) m_syncing << d;
+        if (takesPart(d) && d->segmentCount() > 0) m_syncing << d;
     if (m_syncing.isEmpty()) {
-        setState("error", tr("No lights are set to follow the screen"));
+        setState("error", m_only.isEmpty() ? tr("No lights are set to follow the screen")
+                                           : tr("No lights in this profile are set to follow the screen"));
         return;
     }
     setState("starting");
@@ -402,7 +464,7 @@ void SyncEngine::rebuildStrips() {
     QStringList edges;
     QHash<QString, int> slots_;
     for (Device *d : m_devices->devices()) {
-        if (!d->inSync() || !d->canSync()) continue;
+        if (!takesPart(d)) continue;
         const QList<QColor> sent = m_lastSent.value(d);
         int offset = 0;
         for (const Bar &b : d->bars()) {

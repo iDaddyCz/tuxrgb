@@ -62,6 +62,8 @@ private:
     bool authorized(const HttpRequest &r) const;
     void routeLights(HttpConnection *c, const HttpRequest &r, const QString &rest);
     void routeSync(HttpConnection *c, const HttpRequest &r, const QString &rest);
+    void routeGroups(HttpConnection *c, const HttpRequest &r, const QString &rest);
+    void routeProfiles(HttpConnection *c, const HttpRequest &r, const QString &rest);
     void routeMcp(HttpConnection *c, const HttpRequest &r);
     void emitEvent(const QString &event, const QJsonObject &data);
     void deliver(int index, const QString &event, const QByteArray &body, int attempt);
@@ -77,6 +79,7 @@ private:
     QNetworkAccessManager m_nam;
     QList<QPointer<HttpConnection>> m_streams;
     QSet<Device *> m_dirty;
+    QSet<QString> m_dirtyGroups;   // group ids
     QHash<QString, QByteArray> m_lastState;   // light id -> last JSON sent as an event
     QTimer m_flush, m_keepAlive, m_syncSettingsTimer;
     QString m_status;

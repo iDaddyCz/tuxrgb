@@ -1,6 +1,7 @@
 #include "lightjson.h"
 #include "core/device.h"
 #include "core/devicemanager.h"
+#include "core/groups.h"
 #include "sync/syncengine.h"
 #include <QColor>
 #include <QJsonArray>
@@ -29,13 +30,31 @@ QJsonObject light(Device *d) {
 QJsonObject sync(SyncEngine *s, DeviceManager *mgr) {
     QJsonArray following;
     for (Device *d : mgr->devices())
-        if (d->inSync() && d->canSync()) following << d->id();
+        if (s->takesPart(d)) following << d->id();
     QJsonObject o{{"state", s->state()}, {"active", s->active()}, {"lights", following},
                   {"capture_fps", s->captureFps()}, {"skipped_frames", qint64(s->skippedFrames())},
+                  {"profile", s->profiles()->active()},
                   {"settings", QJsonObject{{"brightness", s->brightness()}, {"saturation", s->saturation()},
-                                           {"smoothing", s->smoothing()}, {"depth", s->depth()}, {"gamma", s->gamma()}}}};
+                                           {"smoothing", s->smoothing()}, {"depth", s->depth()}, {"gamma", s->gamma()},
+                                           {"fps", s->fps()}}}};
     if (!s->error().isEmpty()) o["error"] = s->error();
     if (s->sourceSize().isValid()) o["source"] = QJsonObject{{"width", s->sourceSize().width()}, {"height", s->sourceSize().height()}};
+    return o;
+}
+
+QJsonObject group(LightGroup *g) {
+    QJsonArray caps{"power"}, names;
+    if (g->canDim()) caps << "brightness";
+    if (g->canColor()) caps << "color";
+    if (g->canTemp()) caps << "color_temp";
+    for (Device *d : g->lights()) names << d->name();
+    QJsonObject o{{"id", g->id()}, {"name", g->name()}, {"members", QJsonArray::fromStringList(g->members())},
+                  {"member_names", names}, {"online", g->online()}, {"on", g->on()}, {"brightness", g->brightness()},
+                  {"color", g->color().name()}, {"color_temp_kelvin", g->colorTemp()}, {"capabilities", caps}, {"busy", g->busy()}};
+    if (g->canTemp()) {
+        o["min_kelvin"] = g->minKelvin();
+        o["max_kelvin"] = g->maxKelvin();
+    }
     return o;
 }
 
@@ -83,17 +102,39 @@ QString applyChange(Device *d, const QJsonObject &ch) {
     return {};
 }
 
+// Light changes for a group: members that can't take part of the change (no colour, offline,
+// busy with screen sync) are listed as skipped instead of failing the whole group.
+QJsonObject applyGroupChange(LightGroup *g, const QJsonObject &change) {
+    QJsonArray done, problems;
+    for (Device *d : g->lights()) {
+        QJsonObject own = change;
+        if (!d->canDim() && own.contains("brightness") && own.value("brightness").toDouble() >= 0.5) {
+            own.remove("brightness");   // a plug in a group still follows "on at 40 %"
+            own["on"] = true;
+        }
+        if (!d->canColor()) own.remove("color");
+        if (!d->canTemp()) own.remove("color_temp_kelvin");
+        const QString e = own.isEmpty() ? QStringLiteral("%1 can't do that").arg(d->name()) : applyChange(d, own);
+        if (e.isEmpty()) done << light(d);
+        else problems << QJsonObject{{"id", d->id()}, {"error", e}};
+    }
+    const QList<Device *> found = g->lights();
+    for (const QString &id : g->members())
+        if (std::none_of(found.begin(), found.end(), [&](Device *d) { return d->id() == id; }))
+            problems << QJsonObject{{"id", id}, {"error", "not found on the network right now"}};
+    QJsonObject out{{"lights", done}};
+    if (!problems.isEmpty()) out["skipped"] = problems;
+    return out;
+}
+
 QString applySyncSettings(SyncEngine *s, const QJsonObject &set) {
-    static const QStringList known{"brightness", "saturation", "smoothing", "depth", "gamma"};
+    static const QStringList known{"brightness", "saturation", "smoothing", "depth", "gamma", "fps"};
     for (auto it = set.begin(); it != set.end(); ++it) {
         if (!known.contains(it.key())) return QStringLiteral("Unknown setting \"%1\"").arg(it.key());
         if (!it.value().isDouble()) return QStringLiteral("\"%1\" must be a number").arg(it.key());
     }
-    if (set.contains("brightness")) s->setBrightness(set.value("brightness").toInt());
-    if (set.contains("saturation")) s->setSaturation(set.value("saturation").toDouble());
-    if (set.contains("smoothing")) s->setSmoothing(set.value("smoothing").toDouble());
-    if (set.contains("depth")) s->setDepth(set.value("depth").toDouble());
-    if (set.contains("gamma")) s->setGamma(set.value("gamma").toDouble());
+    // one change and one save; the active profile takes it over
+    if (!set.isEmpty()) s->applySettings(set);
     return {};
 }
 }

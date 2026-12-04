@@ -81,6 +81,11 @@ public slots:
     bool SetColor(const QString &target, const QString &hex);
     bool SetColorTemp(const QString &target, int kelvin);
     bool SyncStart();
+    bool SyncStartProfile(const QString &profile);   // false if there is no such profile
+    bool SetSyncProfile(const QString &profile);
+    QString SyncProfile();                            // the active profile's name
+    QString ListProfiles();
+    QString ListGroups();
     bool SyncStop();
     bool SyncToggle();
     bool SyncActive();

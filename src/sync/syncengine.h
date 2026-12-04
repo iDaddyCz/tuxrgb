@@ -1,5 +1,6 @@
 #pragma once
 #include "portalcapture.h"
+#include "syncprofiles.h"
 #include "core/device.h"
 #include <QColor>
 #include <QElapsedTimer>
@@ -30,6 +31,8 @@ class SyncEngine : public QObject {
     Q_PROPERTY(qreal smoothing READ smoothing WRITE setSmoothing NOTIFY settingsChanged)
     Q_PROPERTY(qreal depth READ depth WRITE setDepth NOTIFY settingsChanged)
     Q_PROPERTY(qreal gamma READ gamma WRITE setGamma NOTIFY settingsChanged)
+    Q_PROPERTY(int fps READ fps NOTIFY settingsChanged)
+    Q_PROPERTY(SyncProfiles *profiles READ profiles CONSTANT)
     Q_PROPERTY(bool previewEnabled READ previewEnabled WRITE setPreviewEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList strips READ strips NOTIFY previewChanged)
     Q_PROPERTY(QStringList usedEdges READ usedEdges NOTIFY previewChanged)
@@ -48,6 +51,8 @@ public:
     qreal smoothing() const { return m_smoothing; }
     qreal depth() const { return m_depth; }
     qreal gamma() const { return m_gamma; }
+    int fps() const { return m_fps; }
+    SyncProfiles *profiles() const { return m_profiles; }
     bool previewEnabled() const { return m_preview; }
     QVariantList strips() const { return m_strips; }
     QStringList usedEdges() const { return m_usedEdges; }
@@ -59,6 +64,13 @@ public:
     void setDepth(qreal v);
     void setGamma(qreal v);
     void setPreviewEnabled(bool v);
+    // A whole set of settings at once (a profile): brightness, saturation, smoothing, depth,
+    // gamma, fps; missing keys stay as they are.
+    void applySettings(const QJsonObject &s);
+    // Only these light ids take part (still only lights set to follow the screen); empty = all of them.
+    void setLightFilter(const QStringList &ids);
+    QStringList lightFilter() const { return m_only; }
+    bool takesPart(Device *d) const;
 
     Q_INVOKABLE void start();
     Q_INVOKABLE void stop();
@@ -110,6 +122,8 @@ private:
     int m_captureFps = 0, m_brightness = 100, m_fps = 30;
     qreal m_saturation = 1.4, m_smoothing = 0.6, m_depth = 0.12, m_gamma = 1.2;
     bool m_preview = false;
+    SyncProfiles *m_profiles = nullptr;
+    QStringList m_only;
     QVariantList m_strips;
     QStringList m_usedEdges;
 };
