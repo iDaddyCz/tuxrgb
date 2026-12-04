@@ -56,8 +56,13 @@ signals:
     void settingsChanged();
     void firewallChanged();
 
+private slots:
+    void onAutostartResponse(uint response, const QVariantMap &results);
+
 private:
     void detectFirewall();
+    void requestAutostart(bool v);   // Flatpak: Background portal
+    QString m_autostartRequest;
     Config m_config;
     DeviceManager m_devices{&m_config};
     SyncEngine m_sync{&m_config, &m_devices};
