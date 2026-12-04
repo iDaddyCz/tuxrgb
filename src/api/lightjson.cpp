@@ -4,6 +4,7 @@
 #include "sync/syncengine.h"
 #include <QColor>
 #include <QJsonArray>
+#include <cmath>
 
 namespace lightjson {
 
@@ -42,8 +43,15 @@ QJsonObject sync(SyncEngine *s, DeviceManager *mgr) {
     QJsonObject o{{"state", s->state()}, {"active", s->active()}, {"lights", following},
                   {"capture_fps", s->captureFps()}, {"skipped_frames", qint64(s->skippedFrames())},
                   {"settings", QJsonObject{{"brightness", s->brightness()}, {"saturation", s->saturation()},
-                                           {"smoothing", s->smoothing()}, {"depth", s->depth()}, {"gamma", s->gamma()}}}};
+                                           {"smoothing", s->smoothing()}, {"depth", s->depth()}, {"gamma", s->gamma()},
+                                           {"source", s->source()}, {"music_mode", s->musicMode()}, {"sensitivity", s->sensitivity()}}}};
     if (!s->error().isEmpty()) o["error"] = s->error();
+    if (s->listening()) {
+        const MusicLevels m = s->musicLevels();
+        auto r = [](float v) { return std::round(v * 1000.0) / 1000.0; };
+        o["music"] = QJsonObject{{"silent", m.silent}, {"level", r(m.level)}, {"bass", r(m.bass)}, {"mid", r(m.mid)},
+                                 {"treble", r(m.treble)}, {"beats", qint64(m.beats)}};
+    }
     if (s->sourceSize().isValid()) o["source"] = QJsonObject{{"width", s->sourceSize().width()}, {"height", s->sourceSize().height()}};
     return o;
 }
@@ -120,8 +128,15 @@ QString applyChange(Device *d, const QJsonObject &ch) {
 }
 
 QString applySyncSettings(SyncEngine *s, const QJsonObject &set) {
-    static const QStringList known{"brightness", "saturation", "smoothing", "depth", "gamma"};
+    static const QStringList known{"brightness", "saturation", "smoothing", "depth", "gamma", "sensitivity"};
+    static const QHash<QString, QStringList> choices{{"source", {"screen", "music", "both"}},
+                                                     {"music_mode", {"spectrum", "pulse", "glow"}}};
     for (auto it = set.begin(); it != set.end(); ++it) {
+        if (choices.contains(it.key())) {
+            if (!choices[it.key()].contains(it.value().toString()))
+                return QStringLiteral("\"%1\" must be one of: %2").arg(it.key(), choices[it.key()].join(", "));
+            continue;
+        }
         if (!known.contains(it.key())) return QStringLiteral("Unknown setting \"%1\"").arg(it.key());
         if (!it.value().isDouble()) return QStringLiteral("\"%1\" must be a number").arg(it.key());
     }
@@ -130,6 +145,9 @@ QString applySyncSettings(SyncEngine *s, const QJsonObject &set) {
     if (set.contains("smoothing")) s->setSmoothing(set.value("smoothing").toDouble());
     if (set.contains("depth")) s->setDepth(set.value("depth").toDouble());
     if (set.contains("gamma")) s->setGamma(set.value("gamma").toDouble());
+    if (set.contains("sensitivity")) s->setSensitivity(set.value("sensitivity").toDouble());
+    if (set.contains("music_mode")) s->setMusicMode(set.value("music_mode").toString());
+    if (set.contains("source")) s->setSource(set.value("source").toString());
     return {};
 }
 }

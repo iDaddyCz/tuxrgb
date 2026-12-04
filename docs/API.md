@@ -166,3 +166,32 @@ Neither adds a request; they change what some lights report.
   REST commands. A gradient light there can be split into parts, one per channel. A bridge paired
   before this version has no stream key; pair it again to use the stream. Without it, or when
   the stream can't start, screen sync uses REST as before.
+
+## Music sync and light zones
+
+Sync can follow the music the computer plays instead of the screen, or both. TuxRGB listens to
+the monitor of the default sound output through PipeWire; no screen is shared and the portal is
+not asked when the source is music only. Three more sync settings, accepted by
+`PATCH /api/v1/sync` and the MCP tool `set_sync_settings`, and returned in `"settings"`:
+
+| Setting | Values | What it does |
+|---|---|---|
+| `source` | `"screen"` (default), `"music"`, `"both"` | what the lights follow; `both` shows the screen with brightness following the music and a flash on each beat |
+| `music_mode` | `"spectrum"` (default), `"pulse"`, `"glow"` | with `source: "music"`: bass to treble along each light part (red at the bottom or left end, violet at the other), a new colour on every beat, or one slowly changing colour whose brightness follows the loudness |
+| `sensitivity` | 0.25-3, default 1 | how strongly the lights react; the level adapts to the volume by itself |
+
+Changing `source` while sync runs keeps the lights taken over and only starts or stops the
+screen share or the sound capture. When nothing plays, the lights glow softly instead of going
+dark. While sound is being captured, `GET /api/v1/sync` also returns
+`"music": {"silent", "level", "bass", "mid", "treble", "beats"}` (levels 0-1, `beats` counts up).
+
+Example:
+
+    curl -X PATCH -H "Authorization: Bearer $KEY" -d '{"source": "music", "music_mode": "pulse"}' \
+         http://127.0.0.1:8780/api/v1/sync
+
+Each light part can cover only a stretch of its screen edge and sample its own depth. They are
+set by dragging in the zone editor on the Screen sync page and saved with the light in
+`config.json` as optional `"start"` and `"end"` (0-1 along the edge, 0 = top or left) and
+`"depth"` (0.02-0.5; missing or 0 = the sync setting) on each entry of `"bars"`. Parts saved
+without them cover the whole edge, as before. The API does not change zones.
